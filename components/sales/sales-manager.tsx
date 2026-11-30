@@ -16,6 +16,7 @@ import {
   toBaseQuantity,
   type PackUnit,
 } from "@/lib/utils/units"
+import { supplierKey } from "@/lib/db/sale-items"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,9 +26,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { FieldError, RequiredMark } from "@/components/ui/field-error"
 import { ProductSearchSelect } from "@/components/products/product-search-select"
 import { PasswordConfirmDialog } from "@/components/auth/password-confirm-dialog"
-import { AlertTriangle, FilePlus2, Pencil, RotateCcw, Trash2 } from "lucide-react"
+import {
+  AlertTriangle,
+  FilePlus2,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Store,
+  Trash2,
+  X,
+} from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -58,6 +69,9 @@ type ProductOption = {
 }
 
 type SaleItemClient = {
+  // "sourced": bought from another shop for this sale; productId is "".
+  source?: "stock" | "sourced"
+  supplierName?: string
   productId: string
   name?: string
   sku?: string
@@ -100,6 +114,19 @@ type SaleClient = {
   createdByName?: string
   createdAtLabel?: string
   createdAt?: string
+  // Shops this sale's sourced lines came from, and how each is being paid.
+  suppliers?: SaleSupplierClient[]
+}
+
+type SaleSupplierClient = {
+  name: string
+  phone: string
+  paymentStatus: "paid" | "unpaid"
+  // Method of the latest payment to the shop, if any.
+  paymentMethod?: "cash" | "bank" | "mobile"
+  dueDate: string
+  amountPaid: number
+  remainingBalance: number
 }
 
 type DeletedSaleClient = SaleClient & {
@@ -108,12 +135,35 @@ type DeletedSaleClient = SaleClient & {
 }
 
 type DraftItem = {
+  // "sourced": bought from another shop for this sale instead of from stock.
+  source: "stock" | "sourced"
   productId: string
-  // Unit sold in; empty means the product's base unit.
+  // Stock: unit sold in, empty means the product's base unit.
+  // Sourced: the unit typed in (pcs, kg, ...).
   unit: string
   quantity: string
   sellingPrice: string
+  // Stock: admin-only override. Sourced: price paid to the shop per unit.
   costPrice?: string
+  // Sourced lines only.
+  name: string
+  supplierName: string
+}
+
+// How the branch pays one shop it bought sourced items from.
+type SupplierDraft = {
+  phone: string
+  paymentStatus: "paid" | "unpaid"
+  paymentMethod: "cash" | "bank" | "mobile"
+  dueDate: string
+}
+
+// Unticked by default: a shop counts as unpaid until "Paid" is ticked.
+const emptySupplierDraft: SupplierDraft = {
+  phone: "",
+  paymentStatus: "unpaid",
+  paymentMethod: "cash",
+  dueDate: "",
 }
 
 type OutstandingDraft = {
@@ -133,11 +183,20 @@ type InvoiceDraft = {
 }
 
 const emptyDraft: DraftItem = {
+  source: "stock",
   productId: "",
   unit: "",
   quantity: "",
   sellingPrice: "",
   costPrice: "",
+  name: "",
+  supplierName: "",
+}
+
+const emptySourcedDraft: DraftItem = {
+  ...emptyDraft,
+  source: "sourced",
+  unit: "pcs",
 }
 
 const SALES_PER_PAGE = 20
@@ -199,6 +258,10 @@ export function SalesManager({
     name: initialCustomer?.name ?? "",
     phone: initialCustomer?.phone ?? "",
   })
+  // Keyed by supplierKey(shop name).
+  const [supplierDrafts, setSupplierDrafts] = useState<
+    Record<string, SupplierDraft>
+  >({})
   const [outstandingOpen, setOutstandingOpen] = useState(false)
   const [outstandingDraft, setOutstandingDraft] = useState<OutstandingDraft>({
     paymentDate: "",
@@ -215,6 +278,13 @@ export function SalesManager({
     () => new Set(initialInvoicedSaleIds)
   )
   const [error, setError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<string | null>(null)
+  // Client-side validation errors are shown under the field they belong to.
+  const fieldError = (field: string) => (errorField === field ? error : null)
+  const showFieldError = (field: string, message: string) => {
+    setErrorField(field)
+    setError(message)
+  }
   const [invoiceError, setInvoiceError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [invoiceSubmitting, setInvoiceSubmitting] = useState(false)
@@ -249,10 +319,54 @@ export function SalesManager({
     }, 0)
   }, [draftItems])
 
+  // The shops named on sourced lines, in order, with what is owed to each.
+  const draftShops = useMemo(() => {
+    const shops = new Map<string, { name: string; cost: number }>()
+    draftItems.forEach((item) => {
+      if (item.source !== "sourced" || !item.supplierName.trim()) return
+      const key = supplierKey(item.supplierName)
+      const quantity = Number(item.quantity)
+      const costPrice = Number(item.costPrice)
+      const lineCost =
+        Number.isFinite(quantity) && Number.isFinite(costPrice)
+          ? Math.max(0, quantity) * Math.max(0, costPrice)
+          : 0
+      const shop = shops.get(key) ?? { name: item.supplierName.trim(), cost: 0 }
+      shop.cost += lineCost
+      shops.set(key, shop)
+    })
+    return Array.from(shops.entries()).map(([key, shop]) => ({ key, ...shop }))
+  }, [draftItems])
+
+  // Shop names already used on this branch's sales, offered as suggestions.
+  const knownShopNames = useMemo(() => {
+    const names = new Map<string, string>()
+    sales.forEach((sale) =>
+      sale.items.forEach((item) => {
+        if (item.source === "sourced" && item.supplierName) {
+          names.set(supplierKey(item.supplierName), item.supplierName)
+        }
+      })
+    )
+    return Array.from(names.values()).sort((a, b) => a.localeCompare(b))
+  }, [sales])
+
+  const getSupplierDraft = (key: string) =>
+    supplierDrafts[key] ?? emptySupplierDraft
+
+  const setSupplierDraft = (key: string, fields: Partial<SupplierDraft>) => {
+    setSupplierDrafts((current) => ({
+      ...current,
+      [key]: { ...(current[key] ?? emptySupplierDraft), ...fields },
+    }))
+  }
+
   const activeSaleQuantities = useMemo(() => {
     const quantities = new Map<string, number>()
     // Base units, so a crate on the sale being edited frees its 24 bottles.
+    // Sourced lines never came from stock, so they free nothing.
     activeSale?.items.forEach((item) => {
+      if (item.source === "sourced") return
       quantities.set(
         item.productId,
         (quantities.get(item.productId) ?? 0) + lineBaseQuantity(item)
@@ -342,6 +456,20 @@ export function SalesManager({
     setDraftItems((current) => [...current, emptyDraft])
   }
 
+  // Switching where a line comes from starts it fresh, so no stock product
+  // or price is carried into a sourced line (or the reverse).
+  const setDraftSource = (index: number, source: DraftItem["source"]) => {
+    setDraftItems((current) =>
+      current.map((item, itemIndex) =>
+        itemIndex === index && item.source !== source
+          ? source === "sourced"
+            ? emptySourcedDraft
+            : emptyDraft
+          : item
+      )
+    )
+  }
+
   const removeDraftItem = (index: number) => {
     setDraftItems((current) =>
       current.length === 1
@@ -363,7 +491,9 @@ export function SalesManager({
     setOutstandingDraft({
       paymentDate: "",
     })
+    setSupplierDrafts({})
     setError(null)
+    setErrorField(null)
   }
 
   const getItemLabel = (item: SaleItemClient) => {
@@ -450,6 +580,7 @@ export function SalesManager({
 
     setDeletingSaleId(sale._id)
     setError(null)
+    setErrorField(null)
     setDeleteError(null)
 
     try {
@@ -525,7 +656,8 @@ export function SalesManager({
     paymentStatus: sale.paymentStatus ?? "paid",
     items: sale.items.map((item) => ({
       ...item,
-      productId: String(item.productId),
+      source: item.source ?? "stock",
+      productId: item.productId ? String(item.productId) : "",
       unit: item.unit ?? "pcs",
     })),
     createdAtLabel: sale.createdAtLabel ?? previous?.createdAtLabel,
@@ -578,16 +710,43 @@ export function SalesManager({
     setActiveSaleId(sale._id)
     setDraftItems(
       sale.items.length
-        ? sale.items.map((item) => ({
-            productId: item.productId,
-            // Base-unit lines (all older ones) stay "" so they keep matching
-            // even if the product's base unit is renamed later.
-            unit: (item.unitFactor ?? 1) > 1 ? (item.unit ?? "") : "",
-            quantity: String(item.quantity),
-            sellingPrice: String(item.sellingPrice),
-            costPrice: isAdmin ? String(item.basePrice ?? "") : "",
-          }))
+        ? sale.items.map((item) =>
+            item.source === "sourced"
+              ? {
+                  ...emptySourcedDraft,
+                  name: item.name ?? "",
+                  unit: item.unit ?? "pcs",
+                  quantity: String(item.quantity),
+                  sellingPrice: String(item.sellingPrice),
+                  costPrice: String(item.basePrice ?? ""),
+                  supplierName: item.supplierName ?? "",
+                }
+              : {
+                  ...emptyDraft,
+                  productId: item.productId,
+                  // Base-unit lines (all older ones) stay "" so they keep matching
+                  // even if the product's base unit is renamed later.
+                  unit: (item.unitFactor ?? 1) > 1 ? (item.unit ?? "") : "",
+                  quantity: String(item.quantity),
+                  sellingPrice: String(item.sellingPrice),
+                  costPrice: isAdmin ? String(item.basePrice ?? "") : "",
+                }
+          )
         : [emptyDraft]
+    )
+    setSupplierDrafts(
+      Object.fromEntries(
+        (sale.suppliers ?? []).map((supplier) => [
+          supplierKey(supplier.name),
+          {
+            phone: supplier.phone,
+            paymentStatus: supplier.paymentStatus,
+            // How the shop was last paid, so an edit never assumes cash.
+            paymentMethod: supplier.paymentMethod ?? "cash",
+            dueDate: supplier.dueDate,
+          },
+        ])
+      )
     )
     setNotes(sale.notes ?? "")
     setPaymentStatus(sale.paymentStatus ?? "paid")
@@ -600,27 +759,92 @@ export function SalesManager({
       paymentDate: sale.outstanding?.paymentDate ?? "",
     })
     setError(null)
+    setErrorField(null)
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const submitSale = async (outstanding?: OutstandingDraft) => {
     setError(null)
+    setErrorField(null)
 
-    const payloadItems = draftItems.map((item) => ({
-      productId: item.productId,
-      unit: item.unit || undefined,
-      quantity: Number(item.quantity),
-      sellingPrice: Number(item.sellingPrice),
-      costPrice:
-        isAdmin && item.costPrice !== undefined && item.costPrice !== ""
-          ? Number(item.costPrice)
-          : undefined,
-    }))
+    // Built in form order; each line is either from stock or bought in.
+    const orderedItems = draftItems.map((item) =>
+      item.source === "sourced"
+        ? {
+            source: "sourced" as const,
+            name: item.name.trim(),
+            unit: item.unit.trim(),
+            quantity: Number(item.quantity),
+            sellingPrice: Number(item.sellingPrice),
+            costPrice:
+              item.costPrice === "" ? Number.NaN : Number(item.costPrice),
+            supplierName: item.supplierName.trim(),
+          }
+        : {
+            source: "stock" as const,
+            productId: item.productId,
+            unit: item.unit || undefined,
+            quantity: Number(item.quantity),
+            sellingPrice: Number(item.sellingPrice),
+            costPrice:
+              isAdmin && item.costPrice !== undefined && item.costPrice !== ""
+                ? Number(item.costPrice)
+                : undefined,
+          }
+    )
+    const payloadItems = orderedItems.filter((item) => item.source === "stock")
+    const sourcedPayloadItems = orderedItems.filter(
+      (item) => item.source === "sourced"
+    )
 
     if (payloadItems.some((item) => !item.productId)) {
       setError("Select a product for each line.")
       return
     }
+
+    for (const item of sourcedPayloadItems) {
+      if (!item.name) {
+        setError("Enter the item name for each item bought from another shop.")
+        return
+      }
+      if (!item.unit) {
+        setError(`Enter the unit for ${item.name}.`)
+        return
+      }
+      if (!item.supplierName) {
+        setError(`Enter the shop ${item.name} was bought from.`)
+        return
+      }
+      if (
+        Number.isNaN(item.quantity) ||
+        item.quantity <= 0 ||
+        Number.isNaN(item.sellingPrice) ||
+        item.sellingPrice < 0 ||
+        Number.isNaN(item.costPrice) ||
+        item.costPrice < 0
+      ) {
+        setError(
+          `For ${item.name}, quantity must be more than 0 and both prices must be 0 or more.`
+        )
+        return
+      }
+    }
+
+    const supplierPayload = draftShops.map((shop) => {
+      const draft = getSupplierDraft(shop.key)
+      return {
+        name: shop.name,
+        phone: draft.phone.trim() || undefined,
+        paymentStatus: draft.paymentStatus,
+        paymentMethod:
+          draft.paymentStatus === "paid" ? draft.paymentMethod : undefined,
+        // Optional: a shop can be owed with no agreed date.
+        dueDate:
+          draft.paymentStatus === "unpaid" && draft.dueDate
+            ? draft.dueDate
+            : undefined,
+      }
+    })
 
     if (
       payloadItems.some((item) => {
@@ -679,11 +903,11 @@ export function SalesManager({
     try {
       if (paymentStatus === "unpaid") {
         if (!customerDraft.name.trim()) {
-          setError("Customer name is required for unpaid sales.")
+          showFieldError("customerName", "Customer name is required for unpaid sales.")
           return false
         }
         if (!customerDraft.phone.trim()) {
-          setError("Customer phone is required for unpaid sales.")
+          showFieldError("customerPhone", "Customer phone is required for unpaid sales.")
           return false
         }
         if (!outstanding?.paymentDate) {
@@ -699,7 +923,8 @@ export function SalesManager({
           method: activeSaleId ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            items: payloadItems,
+            items: orderedItems,
+            suppliers: supplierPayload.length ? supplierPayload : undefined,
             notes: notes.trim(),
             paymentStatus,
             paymentMethod: paymentStatus === "paid" ? paymentMethod : undefined,
@@ -729,6 +954,10 @@ export function SalesManager({
       }
 
       const savedSale = normalizeSaleResponse(body.data as SaleClient, previousSale)
+      // The server sends the payables it stored, including payments already
+      // made on the Payables page.
+      savedSale.suppliers =
+        (body.data as SaleClient).suppliers ?? []
       if (!getSaleCustomerName(savedSale) && customerDraft.name.trim()) {
         savedSale.customer = {
           name: customerDraft.name.trim(),
@@ -777,19 +1006,19 @@ export function SalesManager({
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           Transactions
         </p>
-        <h2 className="text-2xl font-semibold">Sales</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Sales</h2>
         <p className="text-sm text-muted-foreground">
           Logged in as: {currentUserLabel}
         </p>
       </div>
 
-      <section className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-lg font-semibold">
+      <section className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-xs sm:p-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <h3 className="text-base font-semibold">
             {activeSaleId ? "Edit Sale" : "Record Sale"}
           </h3>
           {activeSaleId ? (
@@ -800,20 +1029,205 @@ export function SalesManager({
         </div>
         <div className="space-y-3">
           {draftItems.map((item, index) => {
+            const sourceToggle = (
+              <div
+                role="group"
+                aria-label={`Where item ${index + 1} comes from`}
+                className="inline-flex w-fit rounded-md border border-border bg-card p-0.5 md:col-span-full"
+              >
+                {(
+                  [
+                    ["stock", "From stock"],
+                    ["sourced", "From another shop"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={item.source === value ? "secondary" : "ghost"}
+                    aria-pressed={item.source === value}
+                    onClick={() => setDraftSource(index, value)}
+                  >
+                    {value === "sourced" ? (
+                      <Store aria-hidden="true" className="size-4" />
+                    ) : null}
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )
+
+            if (item.source === "sourced") {
+              const quantity = Number(item.quantity)
+              const sellingPrice = Number(item.sellingPrice)
+              const costPrice = Number(item.costPrice)
+              const showMargin =
+                item.costPrice !== "" &&
+                item.sellingPrice !== "" &&
+                Number.isFinite(costPrice) &&
+                Number.isFinite(sellingPrice)
+              const margin = showMargin
+                ? (sellingPrice - costPrice) *
+                  (Number.isFinite(quantity) && quantity > 0 ? quantity : 1)
+                : 0
+              return (
+                <div
+                  key={`${index}-sourced`}
+                  className="grid gap-3 rounded-md border border-dashed border-brand/60 bg-brand/5 p-3 md:grid-cols-[1.5fr_1.2fr_0.9fr_0.9fr_auto]"
+                >
+                  {sourceToggle}
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Item
+                      <RequiredMark />
+                    </span>
+                    <Input
+                      value={item.name}
+                      placeholder="e.g. Blue plastic chair"
+                      aria-required="true"
+                      onChange={(event) =>
+                        setDraftItem(index, "name", event.target.value)
+                      }
+                    />
+                  </label>
+
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Quantity
+                      <RequiredMark />
+                    </span>
+                    <div className="flex gap-2 [&>input]:min-w-0">
+                      <Input
+                        className="flex-1"
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="e.g. 3"
+                        aria-required="true"
+                        value={item.quantity}
+                        onChange={(event) =>
+                          setDraftItem(index, "quantity", event.target.value)
+                        }
+                      />
+                      <Input
+                        className="w-24 shrink-0"
+                        aria-label="Unit"
+                        placeholder="pcs"
+                        value={item.unit}
+                        onChange={(event) =>
+                          setDraftItem(index, "unit", event.target.value)
+                        }
+                      />
+                    </div>
+                  </label>
+
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Selling Price
+                      <RequiredMark />
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="e.g. 1200"
+                      aria-required="true"
+                      value={item.sellingPrice}
+                      onChange={(event) =>
+                        setDraftItem(index, "sellingPrice", event.target.value)
+                      }
+                    />
+                  </label>
+
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Price Paid
+                      <RequiredMark />
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="e.g. 900"
+                      aria-required="true"
+                      aria-describedby={`sourced-cost-hint-${index}`}
+                      value={item.costPrice ?? ""}
+                      onChange={(event) =>
+                        setDraftItem(index, "costPrice", event.target.value)
+                      }
+                    />
+                  </label>
+
+                  <div className="flex items-end">
+                    <Button
+                      variant="ghost"
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => removeDraftItem(index)}
+                      disabled={draftItems.length === 1}
+                    >
+                      <X aria-hidden="true" className="size-4" />
+                      Remove
+                    </Button>
+                  </div>
+
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground md:col-span-2">
+                    <span>
+                      Bought from (shop)
+                      <RequiredMark />
+                    </span>
+                    <Input
+                      list="sourced-shop-names"
+                      value={item.supplierName}
+                      placeholder="Shop name"
+                      aria-required="true"
+                      onChange={(event) =>
+                        setDraftItem(index, "supplierName", event.target.value)
+                      }
+                    />
+                  </label>
+
+                  <p
+                    id={`sourced-cost-hint-${index}`}
+                    className="self-end text-xs text-muted-foreground tabular-nums md:col-span-3"
+                  >
+                    Price paid is per unit, to the other shop. Not taken from
+                    stock.
+                    {showMargin ? (
+                      <>
+                        {" "}
+                        Profit on this line:{" "}
+                        <span
+                          className={
+                            margin < 0
+                              ? "font-medium text-destructive"
+                              : "font-medium text-foreground"
+                          }
+                        >
+                          {formatCurrency(margin)}
+                        </span>
+                      </>
+                    ) : null}
+                  </p>
+                </div>
+              )
+            }
+
             const selectedProduct = item.productId
               ? productMap.get(item.productId)
               : null
             return (
               <div
                 key={`${index}-${item.productId}`}
-                className={`grid gap-3 rounded-lg border border-border/80 p-3 ${
+                className={`grid gap-3 rounded-md border border-border bg-muted/30 p-3 ${
                   isAdmin
                     ? // Quantity is wider: it holds the unit picker too.
                       "md:grid-cols-[1.4fr_1.4fr_0.8fr_0.8fr_auto]"
                     : "md:grid-cols-[1.5fr_1.4fr_1fr_auto]"
                 }`}
               >
-                <label className="grid gap-1 text-sm">
+                {sourceToggle}
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Product
                   <ProductSearchSelect
                     products={productOptions}
@@ -841,7 +1255,7 @@ export function SalesManager({
                   />
                 </label>
 
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Quantity
                   <div className="flex gap-2 [&>input]:min-w-24 [&>input]:flex-1">
                     <Input
@@ -897,7 +1311,7 @@ export function SalesManager({
                   </div>
                 </label>
 
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Selling Price
                   <Input
                     type="number"
@@ -912,7 +1326,7 @@ export function SalesManager({
                 </label>
 
                 {isAdmin ? (
-                  <label className="grid gap-1 text-sm">
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
                     Cost Price
                     <Input
                       type="number"
@@ -929,16 +1343,18 @@ export function SalesManager({
 
                 <div className="flex items-end">
                   <Button
-                    variant="outline"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
                     onClick={() => removeDraftItem(index)}
                     disabled={draftItems.length === 1}
                   >
+                    <X aria-hidden="true" className="size-4" />
                     Remove
                   </Button>
                 </div>
 
                 {selectedProduct ? (
-                  <p className="md:col-span-4 text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground tabular-nums md:col-span-full">
                     Base price:{" "}
                     {formatCurrency(
                       (selectedProduct.costPrice ?? selectedProduct.price) *
@@ -959,21 +1375,168 @@ export function SalesManager({
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={addDraftItem}>
+            <Plus aria-hidden="true" className="size-4" />
             Add Item
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() =>
+              setDraftItems((current) => [...current, emptySourcedDraft])
+            }
+          >
+            <Store aria-hidden="true" className="size-4" />
+            Add Item From Another Shop
           </Button>
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-border/80 bg-muted/40 px-4 py-3 text-sm">
-          <span className="text-muted-foreground">Total to be paid</span>
-          <span className="text-base font-semibold text-foreground">
+        <datalist id="sourced-shop-names">
+          {knownShopNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+
+        {draftShops.length > 0 ? (
+          <div className="space-y-3 rounded-md border border-border bg-card p-3">
+            <div>
+              <h4 className="text-sm font-semibold">Paying the other shops</h4>
+              <p className="text-xs text-muted-foreground">
+                Unpaid amounts are tracked on the Payables page until paid.
+              </p>
+            </div>
+            {draftShops.map((shop) => {
+              const draft = getSupplierDraft(shop.key)
+              // Editing a shop that is already paid: if the cost went up,
+              // keeping "Paid" ticked records the extra as paid today.
+              const saved = activeSale?.suppliers?.find(
+                (supplier) => supplierKey(supplier.name) === shop.key
+              )
+              const extraCost = saved ? shop.cost - saved.amountPaid : 0
+              const showExtraWarning =
+                draft.paymentStatus === "paid" &&
+                saved !== undefined &&
+                saved.amountPaid > 0 &&
+                extraCost >= 0.005
+              return (
+                <div
+                  key={shop.key}
+                  className="grid gap-3 border-t border-border pt-3 md:grid-cols-[1.2fr_1fr_1fr_1fr]"
+                >
+                  <div className="grid content-start gap-0.5 text-sm">
+                    <span className="font-medium">{shop.name}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      Cost: {formatCurrency(shop.cost)}
+                    </span>
+                  </div>
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    Shop phone
+                    <Input
+                      inputMode="tel"
+                      placeholder="Optional"
+                      value={draft.phone}
+                      onChange={(event) =>
+                        setSupplierDraft(shop.key, { phone: event.target.value })
+                      }
+                    />
+                  </label>
+                  <div className="grid content-start gap-1.5 text-sm font-medium text-foreground">
+                    <span aria-hidden="true">Payment to shop</span>
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2 font-normal">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 cursor-pointer accent-primary"
+                        checked={draft.paymentStatus === "paid"}
+                        onChange={(event) =>
+                          setSupplierDraft(shop.key, {
+                            paymentStatus: event.target.checked
+                              ? "paid"
+                              : "unpaid",
+                          })
+                        }
+                      />
+                      Paid
+                    </label>
+                    {draft.paymentStatus === "unpaid" ? (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        Not ticked: owed, shown on Payables.
+                      </span>
+                    ) : null}
+                  </div>
+                  {draft.paymentStatus === "paid" ? (
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                      Paid with
+                      <Select
+                        value={draft.paymentMethod}
+                        onValueChange={(value) =>
+                          setSupplierDraft(shop.key, {
+                            paymentMethod: value as "cash" | "bank" | "mobile",
+                          })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="cash">Cash</SelectItem>
+                          <SelectItem value="bank">Bank</SelectItem>
+                          <SelectItem value="mobile">Mobile Money</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </label>
+                  ) : (
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                      Pay by (optional)
+                      <Input
+                        type="date"
+                        value={draft.dueDate}
+                        onChange={(event) =>
+                          setSupplierDraft(shop.key, {
+                            dueDate: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  )}
+                  {showExtraWarning ? (
+                    <p
+                      role="status"
+                      className="flex items-start gap-1.5 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning ring-1 ring-warning/20 ring-inset md:col-span-full"
+                    >
+                      <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                      <span>
+                        This now costs {formatCurrency(extraCost)} more than was
+                        already paid. Saving with &ldquo;Paid&rdquo; ticked
+                        records that {formatCurrency(extraCost)} as paid today
+                        by the method above. Untick it if the extra is still
+                        owed.
+                      </span>
+                    </p>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        ) : null}
+
+        <div
+          aria-live="polite"
+          className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
+        >
+          <span className="font-medium text-muted-foreground">Total to be paid</span>
+          <span className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
             {formatCurrency(draftTotal)}
           </span>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2">
-          <label className="grid gap-1 text-sm">
-            Customer name
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            <span>
+              Customer name
+              {paymentStatus === "unpaid" ? <RequiredMark /> : null}
+            </span>
             <Input
+              aria-invalid={fieldError("customerName") ? true : undefined}
+              aria-describedby={fieldError("customerName") ? "sale-customer-name-error" : undefined}
+              aria-required={paymentStatus === "unpaid"}
               value={customerDraft.name}
               placeholder="Optional for paid sales"
               onChange={(event) =>
@@ -983,11 +1546,19 @@ export function SalesManager({
                 }))
               }
             />
+            <FieldError id="sale-customer-name-error" message={fieldError("customerName")} />
           </label>
 
-          <label className="grid gap-1 text-sm">
-            Customer phone
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
+            <span>
+              Customer phone
+              {paymentStatus === "unpaid" ? <RequiredMark /> : null}
+            </span>
             <Input
+              aria-invalid={fieldError("customerPhone") ? true : undefined}
+              aria-describedby={fieldError("customerPhone") ? "sale-customer-phone-error" : undefined}
+              aria-required={paymentStatus === "unpaid"}
+              inputMode="tel"
               value={customerDraft.phone}
               placeholder="Optional for paid sales"
               onChange={(event) =>
@@ -997,11 +1568,12 @@ export function SalesManager({
                 }))
               }
             />
+            <FieldError id="sale-customer-phone-error" message={fieldError("customerPhone")} />
           </label>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2">
-          <label className="grid gap-1 text-sm">
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
             Payment status
             <Select
               value={paymentStatus}
@@ -1020,7 +1592,7 @@ export function SalesManager({
           </label>
 
           {paymentStatus === "paid" ? (
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Payment method
               <Select
                 value={paymentMethod}
@@ -1041,30 +1613,39 @@ export function SalesManager({
           ) : null}
         </div>
 
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
           Notes (optional)
           <textarea
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            className="min-h-20 rounded-md border border-border px-3 py-2"
+            className="min-h-20 w-full rounded-md border border-input bg-card px-3 py-2 text-base font-normal text-foreground shadow-xs transition-[color,border-color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm"
             placeholder="Any note for this sale"
           />
         </label>
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-        <Button
-          onClick={handleRecordSale}
-          disabled={submitting || productOptions.length === 0}
-        >
-          {submitting
-            ? activeSaleId
-              ? "Saving..."
-              : "Recording..."
-            : activeSaleId
-              ? "Save Changes"
-              : "Record Sale"}
-        </Button>
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button
+            size="lg"
+            className="w-full sm:w-auto"
+            onClick={handleRecordSale}
+            disabled={
+              submitting ||
+              // With no products, a sale can still be made from sourced items.
+              (productOptions.length === 0 &&
+                !draftItems.some((item) => item.source === "sourced"))
+            }
+          >
+            {submitting
+              ? activeSaleId
+                ? "Saving..."
+                : "Recording..."
+              : activeSaleId
+                ? "Save Changes"
+                : "Record Sale"}
+          </Button>
+        </div>
       </section>
 
       <Dialog open={outstandingOpen} onOpenChange={setOutstandingOpen}>
@@ -1072,8 +1653,8 @@ export function SalesManager({
           <DialogHeader>
             <DialogTitle>Loan details</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm">
+          <div className="grid gap-4">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Payment date
               <Input
                 type="date"
@@ -1127,9 +1708,9 @@ export function SalesManager({
           <DialogHeader>
             <DialogTitle>Create invoice from sale</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
+          <div className="grid gap-4">
             {invoiceSale ? (
-              <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2 text-sm">
+              <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
                 <p className="font-medium">
                   {invoiceSale.createdAtLabel ?? "Sale"} -{" "}
                   {formatCurrency(invoiceSale.totalAmount)}
@@ -1140,7 +1721,7 @@ export function SalesManager({
                 </p>
               </div>
             ) : null}
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Customer name
               <Input
                 value={invoiceDraft.customerName}
@@ -1152,10 +1733,11 @@ export function SalesManager({
                 }
               />
             </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer phone
                 <Input
+                  inputMode="tel"
                   value={invoiceDraft.customerPhone}
                   onChange={(event) =>
                     setInvoiceDraft((current) => ({
@@ -1165,7 +1747,7 @@ export function SalesManager({
                   }
                 />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer email
                 <Input
                   type="email"
@@ -1179,7 +1761,7 @@ export function SalesManager({
                 />
               </label>
             </div>
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Invoice status
               <Select
                 value={invoiceDraft.status}
@@ -1200,7 +1782,7 @@ export function SalesManager({
               </Select>
             </label>
             {invoiceError ? (
-              <p className="text-sm text-destructive">{invoiceError}</p>
+              <p role="alert" className="text-sm text-destructive">{invoiceError}</p>
             ) : null}
           </div>
           <DialogFooter>
@@ -1236,7 +1818,7 @@ export function SalesManager({
           />
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-sm">
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
             From
             <Input
               type="date"
@@ -1249,7 +1831,7 @@ export function SalesManager({
               aria-label="Filter sales from date"
             />
           </label>
-          <label className="grid gap-1 text-sm">
+          <label className="grid gap-1.5 text-sm font-medium text-foreground">
             To
             <Input
               type="date"
@@ -1278,178 +1860,203 @@ export function SalesManager({
         </div>
       </div>
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Time</TableHead>
-            <TableHead>Customer Name</TableHead>
-            <TableHead>Customer Phone</TableHead>
-            <TableHead>Items Sold</TableHead>
-            <TableHead>Cost Price</TableHead>
-            <TableHead>Sold Price</TableHead>
-            <TableHead>Total</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Logged By</TableHead>
-            <TableHead>Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {paginatedSales.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={10} className="text-muted-foreground">
-                {search.trim() || dateFrom || dateTo
-                  ? "No matching sales found."
-                  : "No sales recorded yet."}
-              </TableCell>
+              <TableHead data-sticky-col>Time</TableHead>
+              <TableHead>Customer Name</TableHead>
+              <TableHead>Customer Phone</TableHead>
+              <TableHead>Items Sold</TableHead>
+              <TableHead className="text-right">Cost Price</TableHead>
+              <TableHead className="text-right">Sold Price</TableHead>
+              <TableHead className="text-right">Total</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Logged By</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
-          ) : (
-            paginatedSales.map((sale, saleIndex) => {
-              const customerName = getSaleCustomerName(sale) || "-"
-              const customerPhone = getSaleCustomerPhone(sale) || "-"
-              const items = sale.items.length
-                ? sale.items
-                : [
-                    {
-                      productId: `${sale._id}-empty`,
-                      quantity: 0,
-                      sellingPrice: 0,
-                      lineTotal: 0,
-                    },
-                  ]
-              const rowSpan = items.length
+          </TableHeader>
+          <TableBody>
+            {paginatedSales.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                  {search.trim() || dateFrom || dateTo
+                    ? "No matching sales found."
+                    : "No sales recorded yet."}
+                </TableCell>
+              </TableRow>
+            ) : (
+              paginatedSales.map((sale, saleIndex) => {
+                const customerName = getSaleCustomerName(sale) || "-"
+                const customerPhone = getSaleCustomerPhone(sale) || "-"
+                const items = sale.items.length
+                  ? sale.items
+                  : [
+                      {
+                        productId: `${sale._id}-empty`,
+                        quantity: 0,
+                        sellingPrice: 0,
+                        lineTotal: 0,
+                      },
+                    ]
+                const rowSpan = items.length
 
-              return (
-                <Fragment key={sale._id}>
-                  {items.map((item, itemIndex) => (
-                    <TableRow
-                      key={`${sale._id}-${item.productId}-${itemIndex}`}
-                      className={
-                        saleIndex % 2 === 1
-                          ? "bg-muted/60 hover:bg-muted/70"
-                          : undefined
-                      }
-                    >
-                      {itemIndex === 0 ? (
-                        <TableCell rowSpan={rowSpan}>
-                          {sale.createdAtLabel ?? "-"}
-                        </TableCell>
-                      ) : null}
-                      {itemIndex === 0 ? (
-                        <>
-                          <TableCell rowSpan={rowSpan}>
-                            {customerName}
-                          </TableCell>
-                          <TableCell rowSpan={rowSpan}>
-                            {customerPhone}
-                          </TableCell>
-                        </>
-                      ) : null}
-                      <TableCell>
-                        <div className="whitespace-normal wrap-break-word">
-                          <p className="font-medium">
-                            {getItemLabel(item)} ({item.quantity} {item.unit ?? "pcs"})
-                          </p>
-                          {item.sku ? (
-                            <p className="text-xs text-muted-foreground">
-                              {item.sku}
-                            </p>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell>{formatCurrency(item.basePrice ?? 0)}</TableCell>
-                      <TableCell>
-                        <div className="grid gap-1">
-                          <span>{formatCurrency(item.sellingPrice)}</span>
-                          {isSoldBelowCost(item) ? (
-                            <span className="inline-flex w-fit items-center gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-xs font-medium text-destructive">
-                              <AlertTriangle className="size-3.5" />
-                              Sold below cost
-                            </span>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      {itemIndex === 0 ? (
-                        <>
-                          <TableCell rowSpan={rowSpan}>
-                            {formatCurrency(sale.totalAmount)}
-                          </TableCell>
-                          <TableCell rowSpan={rowSpan}>
-                            <div className="flex flex-col items-start gap-1.5">
-                              <span
-                                className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                                  sale.paymentStatus === "unpaid"
-                                    ? "border-warning/30 bg-warning/10 text-warning"
-                                    : "border-success/30 bg-success/10 text-success"
-                                }`}
-                              >
-                                {getStatusLabel(sale.paymentStatus)}
+                return (
+                  <Fragment key={sale._id}>
+                    {items.map((item, itemIndex) => (
+                      <TableRow
+                        key={`${sale._id}-${item.productId}-${itemIndex}`}
+                        className={
+                          saleIndex % 2 === 1
+                            ? "bg-muted/30"
+                            : undefined
+                        }
+                      >
+                        {itemIndex === 0 ? (
+                          <TableCell rowSpan={rowSpan} data-sticky-col className="align-top">
+                            <div className="w-32 whitespace-normal sm:w-auto sm:whitespace-nowrap">
+                              {sale.createdAtLabel ?? "-"}
+                              <span className="mt-0.5 block font-medium text-foreground sm:hidden">
+                                {customerName}
                               </span>
-                              {getReturnStatusLabel(sale.returnStatus) ? (
-                                <span className="inline-flex rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs font-semibold text-sky-700">
-                                  {getReturnStatusLabel(sale.returnStatus)}
+                            </div>
+                          </TableCell>
+                        ) : null}
+                        {itemIndex === 0 ? (
+                          <>
+                            <TableCell rowSpan={rowSpan} className="align-top font-medium">
+                              {customerName}
+                            </TableCell>
+                            <TableCell rowSpan={rowSpan} className="align-top text-muted-foreground">
+                              {customerPhone}
+                            </TableCell>
+                          </>
+                        ) : null}
+                        <TableCell>
+                          <div className="whitespace-normal wrap-break-word">
+                            <p className="font-medium">
+                              {getItemLabel(item)} ({item.quantity} {item.unit ?? "pcs"})
+                            </p>
+                            {item.sku ? (
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {item.sku}
+                              </p>
+                            ) : null}
+                            {item.source === "sourced" ? (
+                              <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-md bg-brand/10 px-2 py-0.5 text-xs font-medium text-foreground ring-1 ring-brand/30 ring-inset">
+                                <Store aria-hidden="true" className="size-3" />
+                                From {item.supplierName || "another shop"}
+                                {sale.suppliers?.some(
+                                  (supplier) =>
+                                    supplier.paymentStatus === "unpaid" &&
+                                    supplierKey(supplier.name) ===
+                                      supplierKey(item.supplierName ?? "")
+                                )
+                                  ? " · not paid yet"
+                                  : null}
+                              </span>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {formatCurrency(item.basePrice ?? 0)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="grid justify-items-end gap-1">
+                            <span>{formatCurrency(item.sellingPrice)}</span>
+                            {isSoldBelowCost(item) ? (
+                              <span className="inline-flex w-fit items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive ring-1 ring-destructive/20 ring-inset">
+                                <AlertTriangle aria-hidden="true" className="size-3.5" />
+                                Sold below cost
+                              </span>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        {itemIndex === 0 ? (
+                          <>
+                            <TableCell rowSpan={rowSpan} className="text-right align-top font-semibold">
+                              {formatCurrency(sale.totalAmount)}
+                            </TableCell>
+                            <TableCell rowSpan={rowSpan} className="align-top">
+                              <div className="flex flex-col items-start gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${
+                                    sale.paymentStatus === "unpaid"
+                                      ? "bg-warning/10 text-warning ring-warning/20"
+                                      : "bg-success/10 text-success ring-success/20"
+                                  }`}
+                                >
+                                  <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                                  {getStatusLabel(sale.paymentStatus)}
                                 </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell rowSpan={rowSpan}>
-                            {sale.createdByName ?? "Unknown User"}
-                          </TableCell>
-                          <TableCell rowSpan={rowSpan}>
-                            <div className="flex flex-wrap gap-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openInvoiceDialog(sale)}
-                                disabled={invoicedSaleIds.has(sale._id)}
-                              >
-                                <FilePlus2 className="size-4" />
-                                {invoicedSaleIds.has(sale._id)
-                                  ? "Invoiced"
-                                  : "Invoice"}
-                              </Button>
-                              {isAdmin ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => openEdit(sale)}
-                                    disabled={deletingSaleId === sale._id}
-                                  >
-                                    <Pencil className="size-4" />
-                                    Edit
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="destructive"
-                                    size="sm"
-                                    onClick={() => {
-                                      setDeleteError(null)
-                                      setDeleteTarget(sale)
-                                    }}
-                                    disabled={deletingSaleId === sale._id}
-                                  >
-                                    <Trash2 className="size-4" />
-                                    {deletingSaleId === sale._id
-                                      ? "Deleting..."
-                                      : "Delete"}
-                                  </Button>
-                                </>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                        </>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </Fragment>
-              )
-            })
-          )}
-        </TableBody>
-      </Table>
-      <div className="flex flex-col gap-3 border-t border-border/80 pt-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                                {getReturnStatusLabel(sale.returnStatus) ? (
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-info/10 px-2 py-0.5 text-xs font-medium text-info ring-1 ring-info/20 ring-inset">
+                                    <RotateCcw aria-hidden="true" className="size-3" />
+                                    {getReturnStatusLabel(sale.returnStatus)}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell rowSpan={rowSpan} className="align-top text-muted-foreground">
+                              {sale.createdByName ?? "Unknown User"}
+                            </TableCell>
+                            <TableCell rowSpan={rowSpan} className="align-top">
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openInvoiceDialog(sale)}
+                                  disabled={invoicedSaleIds.has(sale._id)}
+                                >
+                                  <FilePlus2 className="size-4" />
+                                  {invoicedSaleIds.has(sale._id)
+                                    ? "Invoiced"
+                                    : "Invoice"}
+                                </Button>
+                                {isAdmin ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => openEdit(sale)}
+                                      disabled={deletingSaleId === sale._id}
+                                    >
+                                      <Pencil className="size-4" />
+                                      Edit
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="destructive"
+                                      size="sm"
+                                      onClick={() => {
+                                        setDeleteError(null)
+                                        setDeleteTarget(sale)
+                                      }}
+                                      disabled={deletingSaleId === sale._id}
+                                    >
+                                      <Trash2 className="size-4" />
+                                      {deletingSaleId === sale._id
+                                        ? "Deleting..."
+                                        : "Delete"}
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                          </>
+                        ) : null}
+                      </TableRow>
+                    ))}
+                  </Fragment>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="flex flex-col gap-3 text-sm text-muted-foreground tabular-nums sm:flex-row sm:items-center sm:justify-between">
         <p>
           Showing {visibleStart}-{visibleEnd} of {filteredSales.length} sales
         </p>
@@ -1479,9 +2086,9 @@ export function SalesManager({
       </div>
 
       {isAdmin ? (
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs sm:p-5">
           <div>
-            <h3 className="text-lg font-semibold">Deleted Sales</h3>
+            <h3 className="text-base font-semibold">Deleted Sales</h3>
             <p className="text-sm text-muted-foreground">
               Retained for records and excluded from all business numbers.
               Restoring returns a sale to the active list and re-applies its
@@ -1490,72 +2097,74 @@ export function SalesManager({
           </div>
 
           {restoreError ? (
-            <p className="text-sm text-destructive">{restoreError}</p>
+            <p role="alert" className="text-sm text-destructive">{restoreError}</p>
           ) : null}
 
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Items Sold</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Deleted By</TableHead>
-                <TableHead>Deleted On</TableHead>
-                <TableHead>Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredDeletedSales.length === 0 ? (
+          <div className="overflow-hidden rounded-md border border-border">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    {dateFrom || dateTo || search.trim()
-                      ? "No matching deleted sales."
-                      : "No deleted sales."}
-                  </TableCell>
+                  <TableHead>Time</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>Items Sold</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Deleted By</TableHead>
+                  <TableHead>Deleted On</TableHead>
+                  <TableHead>Action</TableHead>
                 </TableRow>
-              ) : (
-                filteredDeletedSales.map((sale) => (
-                  <TableRow key={sale._id}>
-                    <TableCell>{sale.createdAtLabel ?? "-"}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      {getSaleCustomerName(sale) || "-"}
-                    </TableCell>
-                    <TableCell className="whitespace-normal wrap-break-word">
-                      {sale.items
-                        .map(
-                          (item) =>
-                            `${getItemLabel(item)} (${item.quantity} ${
-                              item.unit ?? "pcs"
-                            })`
-                        )
-                        .join(", ")}
-                    </TableCell>
-                    <TableCell>{formatCurrency(sale.totalAmount)}</TableCell>
-                    <TableCell>{getStatusLabel(sale.paymentStatus)}</TableCell>
-                    <TableCell>{sale.deletedByName ?? "-"}</TableCell>
-                    <TableCell>{sale.deletedAtLabel ?? "-"}</TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setRestoreError(null)
-                          setRestoreTarget(sale)
-                        }}
-                        disabled={restoringId === sale._id}
-                      >
-                        <RotateCcw className="size-4" />
-                        {restoringId === sale._id ? "Restoring..." : "Restore"}
-                      </Button>
+              </TableHeader>
+              <TableBody>
+                {filteredDeletedSales.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                      {dateFrom || dateTo || search.trim()
+                        ? "No matching deleted sales."
+                        : "No deleted sales."}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  filteredDeletedSales.map((sale) => (
+                    <TableRow key={sale._id}>
+                      <TableCell>{sale.createdAtLabel ?? "-"}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {getSaleCustomerName(sale) || "-"}
+                      </TableCell>
+                      <TableCell className="whitespace-normal wrap-break-word">
+                        {sale.items
+                          .map(
+                            (item) =>
+                              `${getItemLabel(item)} (${item.quantity} ${
+                                item.unit ?? "pcs"
+                              })`
+                          )
+                          .join(", ")}
+                      </TableCell>
+                      <TableCell className="text-right">{formatCurrency(sale.totalAmount)}</TableCell>
+                      <TableCell className="text-muted-foreground">{getStatusLabel(sale.paymentStatus)}</TableCell>
+                      <TableCell className="text-muted-foreground">{sale.deletedByName ?? "-"}</TableCell>
+                      <TableCell>{sale.deletedAtLabel ?? "-"}</TableCell>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setRestoreError(null)
+                            setRestoreTarget(sale)
+                          }}
+                          disabled={restoringId === sale._id}
+                        >
+                          <RotateCcw className="size-4" />
+                          {restoringId === sale._id ? "Restoring..." : "Restore"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </section>
       ) : null}
 

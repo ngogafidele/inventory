@@ -6,7 +6,8 @@ import { Sale } from "@/lib/db/models/Sale"
 import { requireAuth } from "@/lib/auth/middleware"
 import { resolveStoreFromRequest } from "@/lib/auth/session"
 import { CreateSaleSchema } from "@/lib/db/validators/sale"
-import { buildSaleItems } from "@/lib/db/sale-items"
+import { buildSaleItems, stockProductIds } from "@/lib/db/sale-items"
+import { getSaleSuppliers, syncSalePayables } from "@/lib/db/supplier-payables"
 import { syncLowStockAlert } from "@/lib/db/alerts"
 import { parseKigaliDateInput } from "@/lib/utils/time"
 
@@ -64,10 +65,11 @@ export async function POST(request: NextRequest) {
 
     const db = await connectToDatabase()
 
-    const productIds = Array.from(
-      new Set(payload.items.map((item) => item.productId))
-    )
-    const products = await Product.find({ _id: { $in: productIds }, store })
+    // Sourced lines (bought from another shop) have no product to look up.
+    const productIds = Array.from(new Set(stockProductIds(payload.items)))
+    const products = productIds.length
+      ? await Product.find({ _id: { $in: productIds }, store })
+      : []
 
     if (products.length !== productIds.length) {
       return NextResponse.json(
@@ -185,6 +187,18 @@ export async function POST(request: NextRequest) {
         )
         const createdSale = createdSales[0]
 
+        // What is owed to each shop for sourced lines is recorded with the
+        // sale, so neither can exist without the other.
+        await syncSalePayables({
+          store,
+          saleId: createdSale._id,
+          saleDate: createdSale.createdAt ?? new Date(),
+          items: saleItems,
+          suppliers: payload.suppliers ?? [],
+          userId: session.userId,
+          session: dbSession,
+        })
+
         if (customer.name || customer.phone) {
           await Sale.collection.updateOne(
             { _id: createdSale._id, store },
@@ -241,8 +255,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // The stored payables, so the screen shows what was really recorded.
+    const suppliers = await getSaleSuppliers(store, sale._id)
+
     return NextResponse.json(
-      { success: true, data: saleResponse },
+      { success: true, data: { ...saleResponse, suppliers } },
       { status: 201 }
     )
   } catch (error) {

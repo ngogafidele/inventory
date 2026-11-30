@@ -82,11 +82,12 @@ function formatDate(date: string | undefined) {
 function StatusBadge({ status }: { status: InvoiceStatus }) {
   const classes =
     status === "paid"
-      ? "bg-success/10 text-success border-success/30"
-      : "bg-warning/10 text-warning border-warning/30"
+      ? "bg-success/10 text-success ring-success/20"
+      : "bg-warning/10 text-warning ring-warning/20"
 
   return (
-    <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${classes}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${classes}`}>
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
       {status}
     </span>
   )
@@ -339,9 +340,10 @@ export function SalesInvoicesList({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
+            aria-label="Search sales invoices"
             placeholder="Search sales invoices"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -353,16 +355,16 @@ export function SalesInvoicesList({
         </Button>
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Number</TableHead>
               <TableHead>Date</TableHead>
               <TableHead>Customer</TableHead>
-              <TableHead>Amount</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
@@ -370,7 +372,7 @@ export function SalesInvoicesList({
           <TableBody>
             {visibleInvoices.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   No sales invoices found.
                 </TableCell>
               </TableRow>
@@ -380,16 +382,16 @@ export function SalesInvoicesList({
                   key={invoice._id}
                   className={
                     invoiceIndex % 2 === 1
-                      ? "bg-muted/60 hover:bg-muted/70"
+                      ? "bg-muted/30"
                       : undefined
                   }
                 >
-                  <TableCell className="font-semibold">
+                  <TableCell className="font-mono text-[0.8125rem] font-medium">
                     {invoice.invoiceNumber}
                   </TableCell>
-                  <TableCell>{formatDate(invoice.issuedAt)}</TableCell>
-                  <TableCell>{invoice.customerName}</TableCell>
-                  <TableCell>{formatCurrency(invoice.totalAmount)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatDate(invoice.issuedAt)}</TableCell>
+                  <TableCell className="font-medium">{invoice.customerName}</TableCell>
+                  <TableCell className="text-right font-medium">{formatCurrency(invoice.totalAmount)}</TableCell>
                   <TableCell>
                     <StatusBadge status={invoice.status} />
                   </TableCell>
@@ -408,7 +410,8 @@ export function SalesInvoicesList({
                         variant="outline"
                         onClick={() => downloadPdf(invoice)}
                       >
-                        <Download className="size-4" />
+                        <Download aria-hidden="true" className="size-4" />
+                        <span className="sr-only">Download PDF</span>
                       </Button>
                       {canDeleteInvoices ? (
                         <>
@@ -427,7 +430,8 @@ export function SalesInvoicesList({
                             onClick={() => deleteInvoice(invoice)}
                             disabled={submitting}
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 aria-hidden="true" className="size-4" />
+                            <span className="sr-only">Delete</span>
                           </Button>
                         </>
                       ) : null}
@@ -453,8 +457,8 @@ export function SalesInvoicesList({
               {activeInvoiceId ? "Edit sales invoice" : "New sales invoice"}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm">
+          <div className="grid gap-4">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Search sale/customer
               <Input
                 value={saleSearch}
@@ -506,7 +510,7 @@ export function SalesInvoicesList({
                 </div>
               </div>
             ) : null}
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Customer
               <Input
                 value={formState.customerName}
@@ -518,8 +522,9 @@ export function SalesInvoicesList({
                 }
               />
             </label>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Input
+                aria-label="Customer email"
                 placeholder="Email"
                 type="email"
                 value={formState.customerEmail}
@@ -531,7 +536,9 @@ export function SalesInvoicesList({
                 }
               />
               <Input
+                aria-label="Customer phone"
                 placeholder="Phone"
+                inputMode="tel"
                 value={formState.customerPhone}
                 onChange={(event) =>
                   setFormState((prev) => ({
@@ -541,7 +548,7 @@ export function SalesInvoicesList({
                 }
               />
             </div>
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Status
               <Select
                 value={formState.status}
@@ -561,7 +568,7 @@ export function SalesInvoicesList({
                 </SelectContent>
               </Select>
             </label>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>

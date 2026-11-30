@@ -45,12 +45,12 @@ export function InvoicesPageClient({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Billing
           </p>
-          <h2 className="text-2xl font-semibold">
+          <h2 className="text-2xl font-semibold tracking-tight">
             Invoices and Delivery Notes
           </h2>
         </div>
@@ -70,23 +70,28 @@ export function InvoicesPageClient({
               setNewDeliveryNoteSignal((value) => value + 1)
             }}
           >
-            <Plus className="size-4" />
+            <Plus aria-hidden="true" className="size-4" />
             {createButtonLabel}
           </Button>
         ) : null}
       </div>
 
-      <div className="rounded-lg border border-border bg-muted/40 p-1">
-        <div className="grid gap-1 md:grid-cols-3">
+      <div
+        role="group"
+        aria-label="Document type"
+        className="inline-flex w-full rounded-md border border-border bg-muted p-1 sm:w-auto"
+      >
+        <div className="grid w-full grid-cols-3 gap-1 sm:flex">
           {tabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
+              aria-pressed={activeTab === tab.value}
               onClick={() => setActiveTab(tab.value)}
               className={cn(
-                "min-h-12 rounded-md px-4 py-3 text-base font-semibold text-muted-foreground transition hover:bg-background/70 hover:text-foreground",
+                "min-h-9 rounded-sm px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 sm:px-4",
                 activeTab === tab.value &&
-                  "bg-primary text-primary-foreground shadow-sm"
+                  "bg-card text-foreground shadow-xs ring-1 ring-border"
               )}
             >
               {tab.label}

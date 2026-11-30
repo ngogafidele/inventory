@@ -23,20 +23,25 @@ export function FinancialStatementsManager() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label="Statement"
+        className="inline-flex w-full gap-1 rounded-md border border-border bg-muted p-1 sm:w-auto"
+      >
         {TABS.map(({ value, label, icon: Icon }) => (
           <button
             key={value}
             type="button"
+            aria-pressed={tab === value}
             onClick={() => setTab(value)}
             className={cn(
-              "flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition",
+              "flex min-h-9 flex-1 items-center justify-center gap-2 rounded-sm px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 sm:flex-none sm:px-4",
               tab === value
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-border/80 bg-card text-muted-foreground hover:text-foreground"
+                ? "bg-card text-foreground shadow-xs ring-1 ring-border"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <Icon className="size-4" />
+            <Icon aria-hidden="true" className="size-4" />
             {label}
           </button>
         ))}

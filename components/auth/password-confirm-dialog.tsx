@@ -59,15 +59,18 @@ function ConfirmForm({
       </DialogHeader>
 
       {error ? (
-        <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div
+          role="alert"
+          className="mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+        >
           {error}
         </div>
       ) : null}
 
-      <label className="mt-4 block space-y-2 text-sm font-medium text-foreground">
+      <label className="mt-4 block space-y-1.5 text-sm font-medium text-foreground">
         Confirm your password to continue
         <div className="relative">
-          <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <LockKeyhole aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="h-11 pl-9 pr-11"
             placeholder="Enter your password"
@@ -81,7 +84,7 @@ function ConfirmForm({
           />
           <button
             type="button"
-            className="absolute right-3 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground transition hover:text-foreground"
+            className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => setShowPassword((current) => !current)}
             aria-label={showPassword ? "Hide password" : "Show password"}
           >
@@ -94,7 +97,7 @@ function ConfirmForm({
         </div>
       </label>
 
-      <DialogFooter className="mt-6">
+      <DialogFooter className="mt-5">
         <Button
           type="button"
           variant="outline"

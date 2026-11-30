@@ -36,7 +36,7 @@ export function PageHeaderSkeleton({
   action?: "button" | "search-and-button" | "filters"
 }) {
   const heading = (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <Skeleton className="h-3 w-28" />
       <Skeleton className="h-8 w-48" />
       {withDescription ? <Skeleton className="h-4 w-72 max-w-full" /> : null}
@@ -46,7 +46,7 @@ export function PageHeaderSkeleton({
   if (!action) return heading
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       {heading}
       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
         {action === "search-and-button" ? (
@@ -66,23 +66,23 @@ export function PageHeaderSkeleton({
 
 export function StatsGridSkeleton({
   count = 4,
-  className = "md:grid-cols-2 xl:grid-cols-4",
+  className = "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4",
 }: {
   count?: number
   className?: string
 }) {
   return (
-    <div className={cn("grid gap-4", className)}>
+    <div className={cn("grid gap-3", className)}>
       {Array.from({ length: count }).map((_, index) => (
         <div
           key={index}
-          className="rounded-2xl border border-border/80 bg-background/80 p-4 shadow-sm"
+          className="rounded-lg border border-border bg-card p-4 shadow-xs"
         >
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="size-4 rounded-full" />
+          <div className="flex items-start justify-between gap-3">
+            <Skeleton className="mt-1 h-3.5 w-24" />
+            <Skeleton className="size-8" />
           </div>
-          <Skeleton className="mt-2 h-8 w-24" />
+          <Skeleton className="mt-1 h-8 w-32" />
         </div>
       ))}
     </div>
@@ -102,20 +102,20 @@ export function TableSkeleton({
   return (
     <div className="space-y-3">
       {title ? <Skeleton className="h-6 w-44" /> : null}
-      <div className="overflow-hidden rounded-lg border border-border/70">
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
         <div
-          className="grid gap-3 border-b border-border/70 bg-muted/30 p-3"
+          className="grid h-9 items-center gap-3 border-b border-border bg-muted/60 px-3"
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
         >
           {Array.from({ length: columns }).map((_, index) => (
-            <Skeleton key={index} className="h-3 w-16 max-w-full" />
+            <Skeleton key={index} className="h-3 w-16 max-w-full bg-border" />
           ))}
         </div>
-        <div className="divide-y divide-border/70">
+        <div className="divide-y divide-border">
           {Array.from({ length: rows }).map((_, rowIndex) => (
             <div
               key={rowIndex}
-              className="grid gap-3 p-3"
+              className="grid h-10 items-center gap-3 px-3"
               style={{
                 gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               }}
@@ -142,7 +142,7 @@ export function PanelSkeleton({
   return (
     <section
       className={cn(
-        "space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm",
+        "space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs",
         className
       )}
     >
@@ -154,13 +154,13 @@ export function PanelSkeleton({
 // The segmented control used by Invoices, Customers/Suppliers and Financial Reports.
 export function TabsSkeleton({ count = 2 }: { count?: number }) {
   return (
-    <div className="rounded-lg border border-border bg-muted/40 p-1">
+    <div className="inline-flex w-full rounded-md border border-border bg-muted p-1 sm:w-auto">
       <div
-        className="grid gap-1"
+        className="grid w-full gap-1 sm:w-auto"
         style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: count }).map((_, index) => (
-          <Skeleton key={index} className="h-12 rounded-md" />
+          <Skeleton key={index} className="h-9 rounded-sm bg-border sm:w-32" />
         ))}
       </div>
     </div>
@@ -170,10 +170,10 @@ export function TabsSkeleton({ count = 2 }: { count?: number }) {
 // The date-range / filter row rendered as a bordered card.
 export function FilterBarSkeleton({ fields = 2 }: { fields?: number }) {
   return (
-    <div className="grid gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm md:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
+    <div className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-xs md:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
       {Array.from({ length: fields }).map((_, index) => (
-        <div key={index} className="space-y-1">
-          <Skeleton className="h-3 w-16" />
+        <div key={index} className="space-y-1.5">
+          <Skeleton className="h-3.5 w-16" />
           <Skeleton className="h-9 w-full" />
         </div>
       ))}

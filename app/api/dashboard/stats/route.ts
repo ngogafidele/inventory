@@ -10,6 +10,7 @@ import { ReturnModel } from "@/lib/db/models/Return"
 import { Sale } from "@/lib/db/models/Sale"
 import { Invoice } from "@/lib/db/models/Invoice"
 import { Expense } from "@/lib/db/models/Expense"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import { formatKigaliDateInput, parseKigaliDateInput } from "@/lib/utils/time"
 import { getPaymentMethodTotals } from "@/lib/db/payments"
 
@@ -116,7 +117,7 @@ export async function GET(request: NextRequest) {
       createdAt: { $gte: today.start, $lt: today.end },
     }
 
-    const [salesToday, loansToday] = await Promise.all([
+    const [salesToday, loansToday, payablesOwed] = await Promise.all([
       Sale.countDocuments(todayFilter),
       Sale.aggregate<DashboardMoneyTotal>([
         { $match: { ...todayFilter, paymentStatus: "unpaid" } },
@@ -129,7 +130,13 @@ export async function GET(request: NextRequest) {
           },
         },
       ]),
+      // Everything still owed to other shops for sourced items, any date.
+      SupplierPayable.aggregate<DashboardMoneyTotal>([
+        { $match: { store, deletedAt: null, status: "unpaid" } },
+        { $group: { _id: null, total: { $sum: "$remainingBalance" } } },
+      ]),
     ])
+    const payablesAmount = payablesOwed[0]?.total || 0
 
     const [
       todaySalesTotals,
@@ -212,6 +219,7 @@ export async function GET(request: NextRequest) {
           revenueToday,
           returnsToday: returnedRevenueToday,
           loansToday: loansToday[0]?.total || 0,
+          payablesAmount,
           expensesToday: expensesTodayTotal,
           paymentsByMethod,
         },
@@ -429,6 +437,7 @@ export async function GET(request: NextRequest) {
       expensesToday: expensesTodayTotal,
       profitToday: grossProfitToday - expensesTodayTotal,
       outstandingAmount: unpaidTotals[0]?.total || 0,
+      payablesAmount,
       lowStockProducts: lowStockProducts.map((product) => ({
         _id: product._id.toString(),
         name: product.name,

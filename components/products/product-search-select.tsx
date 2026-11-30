@@ -1,7 +1,7 @@
 "use client"
 
 // Provides a searchable branch-product selection control.
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { formatStock, type PackUnit } from "@/lib/utils/units"
 
@@ -51,18 +51,17 @@ export function ProductSearchSelect({
       .slice(0, 20)
   }, [products, search])
 
-  useEffect(() => {
-    if (!open) {
-      setSearch(selectedProduct ? formatProductLabel(selectedProduct) : "")
-    }
-  }, [open, selectedProduct])
+  // While closed, the input shows the selected product's label.
+  const selectedLabel = selectedProduct ? formatProductLabel(selectedProduct) : ""
+  const inputValue = open ? search : selectedLabel
 
   return (
     <div className="relative">
       <Input
-        value={search}
+        value={inputValue}
         placeholder={placeholder}
         onFocus={(event) => {
+          setSearch(selectedLabel)
           setOpen(true)
           event.currentTarget.select()
         }}
@@ -100,7 +99,7 @@ export function ProductSearchSelect({
                 }}
               >
                 <span className="font-medium">{product.name}</span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs font-normal text-muted-foreground">
                   {product.sku} - Stock {formatStock(product.quantity, product)}
                 </span>
               </button>

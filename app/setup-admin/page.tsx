@@ -61,7 +61,7 @@ export default function SetupAdminPage() {
   }
 
   return (
-    <div className="brand-auth-surface min-h-screen">
+    <div className="brand-auth-surface min-h-dvh">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -79,8 +79,8 @@ export default function SetupAdminPage() {
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(247,249,252,0.54)_0%,rgba(247,249,252,0.34)_48%,rgba(247,249,252,0.22)_100%)]" />
         <div className="absolute inset-0 bg-[linear-gradient(135deg,color-mix(in_srgb,var(--brand-navy)_6%,transparent),transparent_50%,color-mix(in_srgb,var(--brand-orange)_4%,transparent))]" />
       </div>
-      <main className="mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[0.92fr_1.08fr] lg:px-10">
-        <section className="rounded-xl border border-border/80 bg-card p-5 shadow-xl sm:p-7">
+      <main className="mx-auto grid min-h-dvh max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[0.92fr_1.08fr] lg:px-10">
+        <section className="rounded-lg border border-border bg-card p-6 shadow-xl sm:p-8">
           <Button
             asChild
             variant="outline"
@@ -105,7 +105,7 @@ export default function SetupAdminPage() {
           </div>
 
           {message ? (
-            <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {message}
             </div>
           ) : null}
@@ -161,7 +161,7 @@ export default function SetupAdminPage() {
                 />
                 <button
                   type="button"
-                  className="absolute right-3 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                  className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
@@ -190,7 +190,7 @@ export default function SetupAdminPage() {
                 />
                 <button
                   type="button"
-                  className="absolute right-3 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                  className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setShowConfirmPassword((current) => !current)}
                   aria-label={
                     showConfirmPassword
@@ -229,7 +229,7 @@ export default function SetupAdminPage() {
 
         <section className="space-y-6">
           <div className="flex items-center gap-4">
-            <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/80 bg-white shadow-sm">
+            <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/80 bg-white shadow-xs">
               <Image
                 src="/images/logo.png"
                 alt="B Ikaze Hardware logo"
@@ -243,7 +243,7 @@ export default function SetupAdminPage() {
               <p className="text-sm font-semibold uppercase text-[var(--brand-orange-text)]">
                 Initial system setup
               </p>
-              <h2 className="text-3xl font-semibold text-[var(--brand-navy)] sm:text-4xl">
+              <h2 className="text-3xl font-semibold tracking-tight text-balance text-[var(--brand-navy)] sm:text-4xl">
                 One admin opens the whole workspace.
               </h2>
             </div>
@@ -257,7 +257,7 @@ export default function SetupAdminPage() {
             ].map((item) => (
               <div
                 key={item}
-                className="flex items-start gap-3 rounded-lg border border-border/80 bg-white/70 p-4 text-sm text-muted-foreground shadow-sm"
+                className="flex items-start gap-3 rounded-lg border border-border bg-white/70 p-4 text-sm text-muted-foreground shadow-xs"
               >
                 <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-[var(--brand-orange-text)]" />
                 <span>{item}</span>

@@ -13,14 +13,14 @@ export function StatsCard({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border bg-card p-4 shadow-sm",
+        "rounded-lg border border-border bg-card p-4 shadow-xs",
         className
       )}
     >
-      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-        {label}
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+        {value}
       </p>
-      <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
     </div>
   )
 }

@@ -3,6 +3,7 @@ import "@/lib/db/models/Product"
 import { connectToDatabase } from "@/lib/db/connection"
 import { ProductReceipt } from "@/lib/db/models/ProductReceipt"
 import { Sale } from "@/lib/db/models/Sale"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import { getCurrentStore, requireServerSession } from "@/lib/auth/server"
 import { CustomersSuppliersManager } from "@/components/customers-suppliers/customers-suppliers-manager"
 import { formatInKigali } from "@/lib/utils/time"
@@ -50,6 +51,22 @@ type SupplierReceipt = {
   receivedAt?: Date
 }
 
+// Items bought from an outside shop to fill a sale; the shop is listed as a
+// supplier alongside shops that delivered stock.
+type SourcedPurchase = {
+  _id: { toString(): string }
+  supplierName: string
+  supplierPhone?: string
+  purchasedAt?: Date
+  items: Array<{
+    name: string
+    unit?: string
+    quantity: number
+    unitCost: number
+    lineTotal: number
+  }>
+}
+
 function normalizeKey(name: string, phone: string) {
   return `${name.trim().toLowerCase()}::${phone.trim().toLowerCase()}`
 }
@@ -85,7 +102,7 @@ export default async function CustomersSuppliersPage() {
   const store = getCurrentStore(session)
 
   await connectToDatabase()
-  const [sales, receipts] = await Promise.all([
+  const [sales, receipts, sourcedPurchases] = await Promise.all([
     Sale.find({ store, deletedAt: null })
       .sort({ createdAt: -1 })
       .lean<CustomerSale[]>(),
@@ -93,6 +110,9 @@ export default async function CustomersSuppliersPage() {
       .populate("productId", "name sku unit")
       .sort({ receivedAt: -1, createdAt: -1 })
       .lean<SupplierReceipt[]>(),
+    SupplierPayable.find({ store, deletedAt: null })
+      .select("supplierName supplierPhone purchasedAt items")
+      .lean<SourcedPurchase[]>(),
   ])
 
   const customersByKey = new Map<
@@ -166,6 +186,8 @@ export default async function CustomersSuppliersPage() {
         unit: string
         unitCost: number
         totalCost: number
+        // Internal: orders stock receipts and sourced purchases together.
+        sortTime: number
       }>
     }
   >()
@@ -200,6 +222,40 @@ export default async function CustomersSuppliersPage() {
       unit: receipt.unit ?? product?.unit ?? "pcs",
       unitCost: receipt.unitCost,
       totalCost: receipt.totalCost,
+      sortTime: receipt.receivedAt?.getTime() ?? 0,
+    })
+    suppliersByKey.set(key, existing)
+  }
+
+  for (const purchase of sourcedPurchases) {
+    const supplierName = purchase.supplierName.trim()
+    const supplierPhone = purchase.supplierPhone?.trim() ?? ""
+    const key = normalizeKey(supplierName, supplierPhone)
+    const existing =
+      suppliersByKey.get(key) ??
+      {
+        id: key,
+        name: supplierName,
+        phone: supplierPhone,
+        totalSupplied: 0,
+        receiptsCount: 0,
+        receipts: [],
+      }
+
+    purchase.items.forEach((item, index) => {
+      existing.totalSupplied += item.lineTotal
+      existing.receiptsCount += 1
+      existing.receipts.push({
+        _id: `sourced-${purchase._id.toString()}-${index}`,
+        receivedAtLabel: formatDate(purchase.purchasedAt),
+        productName: item.name,
+        sku: "",
+        quantity: item.quantity,
+        unit: item.unit ?? "pcs",
+        unitCost: item.unitCost,
+        totalCost: item.lineTotal,
+        sortTime: purchase.purchasedAt?.getTime() ?? 0,
+      })
     })
     suppliersByKey.set(key, existing)
   }
@@ -209,9 +265,14 @@ export default async function CustomersSuppliersPage() {
       customers={Array.from(customersByKey.values()).sort(
         (a, b) => b.totalPurchases - a.totalPurchases
       )}
-      suppliers={Array.from(suppliersByKey.values()).sort(
-        (a, b) => b.totalSupplied - a.totalSupplied
-      )}
+      suppliers={Array.from(suppliersByKey.values())
+        .sort((a, b) => b.totalSupplied - a.totalSupplied)
+        .map((supplier) => ({
+          ...supplier,
+          receipts: supplier.receipts
+            .sort((a, b) => b.sortTime - a.sortTime)
+            .map(({ sortTime: _sortTime, ...receipt }) => receipt),
+        }))}
     />
   )
 }

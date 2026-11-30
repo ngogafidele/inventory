@@ -1,38 +1,96 @@
-# Memory — Inventory/POS: review fixes, soft-delete, sale-linked returns, payment cards
+# Memory — Presentation-only UI redesign + sales serialization fix
 
-Last updated: 2026-07-26
+Last updated: 2026-11-30
 
-## Context / stack
-- Next.js 16 + React 19, MongoDB via Mongoose, Tailwind v4 + shadcn, PDFKit, JWT auth.
-- **This Next.js has breaking changes** — `middleware` is renamed to `proxy` (`proxy.ts`). Read `node_modules/next/dist/docs/` before writing framework code (per AGENTS.md).
-- Multi-tenant by `store` ("store1"/"store2"); every query is store-scoped. A "loan" = a `Sale` with `paymentStatus:"unpaid"` + `outstanding` sub-doc (no separate model); shown on `/outstanding`.
-- **Verification method used all session**: `npx tsc --noEmit | grep -c "error TS"`. Baseline is **25 pre-existing errors** (masked by `typescript.ignoreBuildErrors:true` in `next.config.ts`). Goal each change = keep count at 25 (zero net new). Could NOT run the app (no browser/DB here) — everything verified by types + reasoning only.
+## What was built
 
-## What was built (this session, in order)
-1. **/review of whole project** — foundation is strong (auth, multi-tenancy, transactional stock). Findings logged below under Open questions.
-2. **Fixed 3 "Important" review issues**: installed `@types/bcrypt` + `@types/jsonwebtoken`; added semantic `--success`/`--warning` tokens to `app/globals.css` and replaced raw amber/emerald/green/rose status classes across ~8 components (sales-manager, invoices/sales-list, stock-adjustments-manager, products-manager, product-monitor-dialog, layout/loan-notifications, returns-manager, reset-password-form); fixed a latent `undefined` deref in `app/api/sales/route.ts` (transaction now `return`s the created sale).
-3. **Soft delete for sales & loans**: `deletedAt`/`deletedBy` on `Sale` + `Invoice` (models) with indexes. `DELETE /api/sales/[id]` now soft-deletes (restocks, soft-deletes linked invoice). New `POST /api/sales/[id]/restore` (admin) re-deducts stock in a txn (errors on insufficient/missing), revives sale+invoice. Guards added to PUT/PATCH/payments/invoice-create/proforma/PDF against deleted sales. `deletedAt:null` added to ALL business-number queries (dashboard stats, reports page+PDF, invoices list, loan notifications, outstanding, customers-suppliers, product movements, sales GET). `/sales` and `/outstanding` show an admin-only read-only "Deleted" section with a **Restore** button (confirm via native confirm() in sales-manager, modal Dialog in outstanding-manager).
-4. **Date-range filter** (From/To by sale `createdAt`, Kigali TZ via `formatKigaliDateInput`) on `/sales` and `/outstanding` — filters both active AND deleted lists; search also extended to deleted lists.
-5. **Sale-linked returns** (fixes negative report revenue): `Return` gained `saleId` + denormalized `saleDate`. Recording a return now requires selecting a sale (returns-manager rewritten: sale dropdown → items with per-item returnable cap = sold − already-returned). POST/PUT validate against the sale. Reports (page + PDF) now net returns by `effectiveDate = $ifNull(saleDate, createdAt)` instead of the return's own date.
-6. **Payment-method cards** (Cash/Bank/Mobile Money) on dashboard, reports page, AND reports PDF. Shared helper `lib/db/payments.ts` → `getPaymentMethodTotals(store, dateFilter)` = "all money actually collected" (paid sales w/ empty `payments[]` by method + every loan installment by method, no double-count). Also **closed the loan-settlement gap**: `PATCH /api/sales/[id]` now pushes the settled remainder into `payments[]` (method, paidAt=now, receivedBy) so direct settlements appear in the breakdown.
+**UI redesign (ui-ux-pro-max), presentation only. All uncommitted on branch `local`.**
+- `design-system/MASTER.md`: design system and source of truth (tokens, type, spacing, components, a11y rules). Visual reference page: https://claude.ai/artifact/6FPhT8vLX5uLL55oBvb8v9 (private artifact, kept in sync with MASTER.md).
+- `app/globals.css`:
+  - New light palette (navy primary kept). New tokens `--brand`, `--brand-foreground`, `--info`, and a shadow scale.
+  - `--font-sans` fixed to point at Geist (it referred to itself).
+  - Dark tokens kept under `.dark`, opt-in.
+  - Reduced-motion rule; background gradients removed.
+  - Rules in `@layer components`:
+    - `[data-slot="table-container"]`: horizontal scroll-shadow cue on every table.
+    - `[data-sticky-col]`: pinned first column with opaque row tints.
+    - `[data-kpi-tone=...]`: tinted KPI cards at 12% (20% for brand orange), 30% border, `[data-kpi-icon]` tile.
+- `components/ui/*`: button (sizes up one step, flat, focus ring with offset, destructive tinted at rest and solid inside `DialogFooter` via `in-data-[slot=dialog-footer]`), input/select (`font-normal`, `bg-card`, 44px on touch), dialog (50% overlay, `dvh` cap, `sm:max-w-md` default), table (muted header, `tabular-nums`, `px-3`), skeleton.
+- Shell: `components/layout/app-shell.tsx` (skip link, `main#main`, flat header), `layout/sidebar.tsx` (full-height column, `aria-current`, `sidebar-ring` active bar, mobile horizontal strip; sticky from `lg` only), `loan-notifications.tsx`, `store-switcher.tsx`, `auth/logout-button.tsx`.
+- Every feature screen restyled: dashboard, reports, products, sales, returns, loans (outstanding), expenses, invoices (4 lists and tabs), customers/suppliers, users, alerts, stock adjustments, financial statements, product monitor dialog, login, setup-admin, reset-password, verify, and all skeletons. This covered:
+  - tables wrapped in `rounded-lg border bg-card shadow-xs` cards
+  - status pills (tint + `ring-inset` + icon)
+  - right-aligned numbers and monospace SKUs and document numbers
+  - labels as `grid gap-1.5 text-sm font-medium`
+  - `aria-label` / `sr-only` on icon-only buttons and placeholder-only inputs
+  - `inputMode="tel"` on phone fields
+  - `role="alert"` / `role="status"` on messages
+- Pinned first column (`data-sticky-col`) on the Products, Sales and Loans main tables. On phones the pinned cell also shows the customer name (Sales/Loans).
+- KPI cards on the dashboard (`dashboard-stats.tsx`) and reports (`app/(dashboard)/reports/page.tsx`) are tinted by group via `data-kpi-tone`: primary = inventory/activity, success = money in, info = payments, brand = cost of goods, destructive = money out/loss, warning = credit. Profit switches by sign.
+
+**Bug fix (logic, separate from the redesign):** `app/(dashboard)/sales/page.tsx`. `serializeSale` spread `...sale`, which leaked `payments[].receivedBy` (an ObjectId) to a Client Component and crashed `/sales` once any sale had a payment. It now maps `payments` and `deletedBy` to plain values.
 
 ## Decisions made
-- Soft delete: deleting **returns items to stock** (restore re-deducts, fails loudly if insufficient); linked **invoice soft-deleted too**; restore enabled; deleted section + delete/restore are **admin-only, read-only**. Excluded via explicit `deletedAt:null` at each site (NOT middleware) because aggregations dominate.
-- `{deletedAt:null}` matches missing fields too, so existing docs need no backfill; deleted lists query `{deletedAt:{$ne:null}}`.
-- Returns: chose **full sale link** (not a manual date field). `saleDate` denormalized so reports need no join and survive sale soft-delete. Existing (legacy) returns have no saleId → fall back to `createdAt` in reports; their edit is quantity-reduce-only.
-- Payment cards: chose **"all money actually collected"** (cash-flow) over "paid sales only".
-- Date filter attributes by **sale date** (createdAt), not payment/loan-due date.
+- Redesign rule: only classes, markup, labels, aria/data attributes and tokens change. Never logic, data, role checks, field names or `"use client"`. Logic ideas go on the "suggested logic changes" list for the user to decide. This is also written into CLAUDE.md "UI work rules".
+- User approved Option A scope: feature `*-manager.tsx` files, `components/layout`, skeletons, auth pages and `loading.tsx` are in scope (the originally listed `components/tables` and `components/forms` are unused).
+- Brand kept: navy `#002050`, orange `#f08010` (non-text only). The generator's slate/green palette was rejected.
+- **Light is the default**; dark only via a `.dark` class, which nothing sets yet. Do not switch to `prefers-color-scheme`.
+- Contrast-driven token values; do not revert:
+  - success `#0d7350`
+  - warning `#935600`
+  - destructive `#c42121`
+  - info `#1c5cab`
+  - input border `#7b889b`
+  - ring `#c2620a`
+  - `--accent` = light navy tint (hover surface), not orange
+- Destructive buttons are tinted in table rows (12 call sites) and solid in dialog footers.
+- KPI cards: the user wants coloured backgrounds, tinted by meaning, not per-card rainbow.
+- Tailwind v4 has no `tailwind.config`; tokens live in `globals.css`. Custom `@layer components` rules lose to utilities, so tinted elements must not also carry `bg-card` / `border-border`.
+
+## Problems solved
+- KPI tints at 6% were invisible (card vs page contrast 1.00–1.06). 12% is visible and keeps text ≥4.59:1.
+- `max-width` is ignored on `<td>`. The pinned column width cap uses an inner `<div className="w-32 … sm:w-auto">`.
+- Line endings: the working copy is CRLF (git autocrlf). Perl/Python edits that insert `\n` must normalise to CRLF. `components/tables/*` and `components/forms/*` were already mixed in HEAD; leave them.
+- Contrast checks were done with small Python scripts (WCAG luminance plus `color-mix` simulation). Rerun one if tokens change.
+
+## Session 2026-11-30 (approved logic changes, uncommitted)
+- Fixed the 4 react-hooks lint errors (expenses `now` via useState, returns pagination uses safeCurrentPage, product-search-select derives input value, product-monitor-dialog tags results by product object). `app/` + `components/` lint: 0 errors.
+- Products table: "Out of stock" red pill at qty <= 0.
+- Sidebar: "Menu" + "Admin" sections (Admin = Users, Stock Adjustments, Visual/Financial Reports).
+- Customers/Suppliers rows: name is a button (Tab + Enter/Space), aria-pressed.
+- New `components/ui/field-error.tsx` (FieldError, RequiredMark). Per-field errors + required * in Expenses, Stock Adjustments, Users, Loans payment, Products (form + Receive), Sales customer name/phone (required only when unpaid), Returns sale select. Pattern: `errorField` state + `showFieldError`; general alert hidden when errorField set. Line-item errors stay general.
+- Unused-file deletion NOT done (blocked by permission classifier); user to run it.
+- User declined: theme toggle, build investigation. Browser checks skipped. User commits themselves.
 
 ## Current state
-- All of the above is implemented and **type-clean at the 25-error baseline** (zero net new type errors). **Nothing has been committed** (working tree changes only). App not run/smoke-tested.
+- All redesign steps (a–g), the pinned columns and scroll cue, tinted KPI cards, and the sales fix are applied. **Nothing is committed.**
+- `npx tsc --noEmit` reports 21 errors (pre-existing, mostly in `app/api` and recharts formatter types). They are masked by `typescript.ignoreBuildErrors: true`.
+- `node --test tests/` passes 16/16.
+- ESLint: 4 pre-existing react-hooks errors (`expenses-manager:106`, `product-monitor-dialog:195`, `product-search-select:56`, `returns-manager:108`).
+- `npm run build`: CSS and code compile, then prerender fails with the Next "Expected workStore to be initialized" invariant. This was pre-existing before the redesign; suspected Node v26.13.1 being too new.
+- **Never visually verified in a browser.** KPI tints at 12% confirmed visible by the user on 2026-11-30.
 
 ## Next session starts with
-- Likely the **Critical review finding still open**: remove `typescript.ignoreBuildErrors:true` and clear the **25 pre-existing type errors** (mostly Mongoose `store: string` vs `"store1"|"store2"` overloads, `.lean()` `never` types in products/receipts + stock-adjustments routes, recharts `LabelFormatter`/`Formatter` casts in report-charts.tsx + stock-movement-charts.tsx, `connection.ts` MONGODB_URI narrowing). User was about to `/architect` this when they pivoted to soft-delete.
-- OR: commit the session's work if the user wants (branch is `local`; main is `main`).
+1. Ask the user whether the KPI card tints are now visible after a hard refresh or dev-server restart. If not, inspect for the `data-kpi-tone` attribute and the `color-mix` rule.
+2. Have the user browser-test:
+   - the solid-red dialog Delete button (unverified Tailwind `in-data-[…]` variant)
+   - the header wrap at 768–1024px
+   - the Products/Sales/Loans tables on a phone (pinned column, scroll shadow)
+   - row density with the 32px `sm` buttons
+3. Do NOT commit: the user commits the redesign themselves. Browser checks 2–5 skipped by user on 2026-11-30.
 
-## Open questions / follow-ups offered but not done
-- **Dashboard "today" returns & payment attribution** still use return date / today-createdAt; only the **reports** were switched to `saleDate` netting. Offered to extend to dashboard.
-- Minor UI staleness: after restoring a sale that had an invoice, the sales-manager "Invoice" button can look available until a full reload (pre-existing `invoicedSaleIds` init-once pattern) — clicking just returns "Invoice already exists".
-- Legacy returns (pre-migration, no saleId) editable by reducing quantities only — a small capability trim, flagged as acceptable.
-- Everything needs a **manual browser/DB smoke test** (couldn't run here): delete→restore round-trip, cross-month return netting, settle→payment-breakdown, PDF layout with the 3 new cards.
-- Other review findings not addressed: dead code (`useFetch`, `apiClient`, `useAlert`), redundant `components/navigation/sidebar.tsx` re-export, convoluted `canRecordSales` in `lib/auth/permissions.ts`.
+## Open questions
+Suggested logic changes, awaiting the user's decision:
+- light/dark theme toggle
+- "Admin" heading in the sidebar
+- delete unused files: `components/tables/*`, `components/forms/*`, `dashboard/recent-sales`, `dashboard/chart-components`, `ui/data-table`, `navigation/sidebar`, `invoices/invoices-manager`
+- per-field form errors and required `*` markers
+- "Out of stock" label in the products table (it shows "Low" at qty 0)
+- keyboard-selectable customer/supplier rows
+- fix the 4 react-hooks lint errors
+- investigate the build failure (try Node 22 LTS)
+
+Other open items:
+- Optional phone card layout for Products/Sales if the pinned column isn't enough.
+- Expenses/Loans summary `StatsCard`s are still neutral (the user only asked for dashboard and reports to be tinted).
+- Carried from July and still open: remove `ignoreBuildErrors` and clear the 21 type errors; dashboard "today" returns/payments still use the return date rather than the sale date (only reports were switched).

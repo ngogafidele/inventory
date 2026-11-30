@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { CircleCheck, CircleX, TriangleAlert } from "lucide-react"
 
 type AlertsPageProduct = {
   _id: { toString(): string }
@@ -36,53 +37,73 @@ export default async function AlertsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           Monitoring
         </p>
-        <h2 className="text-2xl font-semibold">Low Stock Alerts</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Low Stock Alerts</h2>
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Product</TableHead>
-            <TableHead>SKU</TableHead>
-            <TableHead>Quantity</TableHead>
-            <TableHead>Threshold</TableHead>
-            <TableHead>Status</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {lowStockProducts.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={5} className="text-muted-foreground">
-                No low stock products right now.
-              </TableCell>
+              <TableHead>Product</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead className="text-right">Quantity</TableHead>
+              <TableHead className="text-right">Threshold</TableHead>
+              <TableHead>Status</TableHead>
             </TableRow>
-          ) : (
-            lowStockProducts.map((product, productIndex) => (
-              <TableRow
-                key={product._id.toString()}
-                className={
-                  productIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
-                    : undefined
-                }
-              >
-                <TableCell>{product.name}</TableCell>
-                <TableCell>{product.sku}</TableCell>
-                <TableCell>{formatStock(product.quantity, product)}</TableCell>
-                <TableCell>
-                  {formatStock(product.lowStockThreshold ?? 0, product)}
-                </TableCell>
-                <TableCell>
-                  {product.quantity === 0 ? "Out of Stock" : "Low Stock"}
+          </TableHeader>
+          <TableBody>
+            {lowStockProducts.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                  <CircleCheck
+                    aria-hidden="true"
+                    className="mx-auto mb-2 size-5 text-success"
+                  />
+                  No low stock products right now.
                 </TableCell>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            ) : (
+              lowStockProducts.map((product, productIndex) => (
+                <TableRow
+                  key={product._id.toString()}
+                  className={
+                    productIndex % 2 === 1
+                      ? "bg-muted/30"
+                      : undefined
+                  }
+                >
+                  <TableCell className="font-medium">{product.name}</TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {product.sku}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {formatStock(product.quantity, product)}
+                  </TableCell>
+                  <TableCell className="text-right text-muted-foreground">
+                    {formatStock(product.lowStockThreshold ?? 0, product)}
+                  </TableCell>
+                  <TableCell>
+                    {product.quantity === 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive ring-1 ring-destructive/20 ring-inset">
+                        <CircleX aria-hidden="true" className="size-3.5" />
+                        Out of Stock
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning ring-1 ring-warning/20 ring-inset">
+                        <TriangleAlert aria-hidden="true" className="size-3.5" />
+                        Low Stock
+                      </span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   )
 }

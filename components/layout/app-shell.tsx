@@ -21,44 +21,37 @@ export function AppShell({
   const displayName = userName ?? session.name ?? session.email
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-card/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[92rem] flex-col gap-3 px-2 py-2 sm:px-3 sm:py-3 lg:px-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-white shadow-sm">
+    <div className="min-h-dvh bg-background">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-[60] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring focus:outline-none"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-border bg-card">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 lg:px-6">
+          <div className="mr-auto flex min-w-0 items-center gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-white">
               <Image
                 src="/images/logo.png"
                 alt="B Ikaze Inventory logo"
-                width={48}
-                height={48}
+                width={36}
+                height={36}
                 priority
-                className="h-full w-full object-contain p-1.5"
+                className="h-full w-full object-contain p-1"
               />
             </div>
-            <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm font-semibold text-foreground sm:text-base">
                 B Ikaze Inventory
               </p>
-              <h1 className="text-xl font-semibold sm:text-2xl">
+              <h1 className="truncate text-xs font-normal text-muted-foreground">
                 Operations Hub
               </h1>
             </div>
           </div>
-          <div className="flex w-full flex-wrap items-center gap-3 md:w-auto md:justify-end">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <LoanNotifications isAdmin={session.isAdmin} />
-            <div className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-background px-3 py-2 shadow-sm">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <UserRound className="size-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-foreground">
-                  {displayName}
-                </p>
-                <p className="truncate text-xs capitalize text-muted-foreground">
-                  {session.role} - {session.email}
-                </p>
-              </div>
-            </div>
             {session.isAdmin ? (
               <StoreSwitcher
                 currentStore={currentStore}
@@ -66,14 +59,37 @@ export function AppShell({
                 isAdmin={session.isAdmin}
               />
             ) : null}
+            <div className="flex min-w-0 items-center gap-2.5 sm:border-l sm:border-border sm:pl-3">
+              <div
+                aria-hidden="true"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground"
+              >
+                <UserRound className="size-4" />
+              </div>
+              <div className="min-w-0 max-w-56 leading-tight">
+                <p className="truncate text-sm font-medium text-foreground">
+                  {displayName}
+                </p>
+                <p
+                  className="truncate text-xs text-muted-foreground"
+                  title={session.email}
+                >
+                  <span className="capitalize">{session.role}</span> · {session.email}
+                </p>
+              </div>
+            </div>
             <LogoutButton />
           </div>
         </div>
       </header>
-      <div className="mx-auto flex max-w-[92rem] flex-col gap-3 px-2 py-2 sm:px-3 sm:py-3 lg:px-4 md:flex-row">
+      <div className="flex flex-col md:flex-row">
         <Sidebar session={session} />
-        <main className="flex-1 rounded-2xl border border-border/80 bg-card/95 p-2 shadow-sm backdrop-blur-sm sm:p-3 lg:p-4">
-          {children}
+        <main
+          id="main"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-4 py-5 outline-none lg:px-6 lg:py-6"
+        >
+          <div className="mx-auto w-full max-w-[92rem]">{children}</div>
         </main>
       </div>
     </div>

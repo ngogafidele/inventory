@@ -49,7 +49,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
   }
 
   return (
-    <section className="rounded-2xl border border-border/80 bg-card/95 p-5 shadow-sm backdrop-blur sm:p-6">
+    <section className="rounded-lg border border-border bg-card/95 p-5 shadow-xs backdrop-blur sm:p-6">
       <div className="mb-4 flex items-center gap-2">
         <KeyRound className="size-4 text-primary" />
         <h1 className="text-xl font-semibold">Reset admin password</h1>
@@ -57,10 +57,11 @@ export function ResetPasswordForm({ token }: { token: string }) {
 
       {message ? (
         <div
+          role={isSuccess ? "status" : "alert"}
           className={
             isSuccess
-              ? "mb-4 rounded-lg border border-success/30 bg-success/10 p-3 text-sm text-success"
-              : "mb-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+              ? "mb-4 rounded-md border border-success/30 bg-success/10 px-3 py-2.5 text-sm text-success"
+              : "mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
           }
         >
           {message}
@@ -70,6 +71,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       {!isSuccess ? (
         <div className="space-y-3">
           <Input
+            aria-label="New password"
             placeholder="New password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
@@ -78,6 +80,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             name="inventory-reset-passcode"
           />
           <Input
+            aria-label="Confirm new password"
             placeholder="Confirm new password"
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}

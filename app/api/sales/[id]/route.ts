@@ -13,7 +13,17 @@ import { syncLowStockAlert } from "@/lib/db/alerts"
 import { UpdateSaleSchema } from "@/lib/db/validators/sale"
 import { parseKigaliDateInput } from "@/lib/utils/time"
 import { lineBaseQuantity, type PackUnit } from "@/lib/utils/units"
-import { buildSaleItems, SaleLineError } from "@/lib/db/sale-items"
+import {
+  buildSaleItems,
+  SaleLineError,
+  stockLinesOf,
+  stockProductIds,
+} from "@/lib/db/sale-items"
+import {
+  getSaleSuppliers,
+  setSalePayablesDeleted,
+  syncSalePayables,
+} from "@/lib/db/supplier-payables"
 import {
   getReturnCreditForSale,
   reconcileLoanAfterReturn,
@@ -369,9 +379,10 @@ export async function PUT(
       )
     }
 
-    const oldItems = sale.items as SaleItemForEdit[]
+    // Only stock lines move inventory; sourced lines were bought in for the sale.
+    const oldItems = stockLinesOf(sale.items as SaleItemForEdit[])
     const oldQuantities = getSaleQuantities(oldItems)
-    const requestedProductIds = payload.items.map((item) => item.productId)
+    const requestedProductIds = stockProductIds(payload.items)
 
     const productIds = Array.from(
       new Set([...oldQuantities.keys(), ...requestedProductIds])
@@ -538,6 +549,15 @@ export async function PUT(
         if (invoice) {
           await invoice.save({ session: dbSession })
         }
+        await syncSalePayables({
+          store,
+          saleId: sale._id,
+          saleDate: sale.createdAt ?? new Date(),
+          items: saleItems,
+          suppliers: payload.suppliers ?? [],
+          userId: session.userId,
+          session: dbSession,
+        })
         if (sale.wasLoan) {
           await reconcileLoanAfterReturn(sale._id, store, dbSession)
         }
@@ -571,7 +591,15 @@ export async function PUT(
       console.error("[Low Stock Alert Sync Error]", error)
     }
 
-    return NextResponse.json({ success: true, data: sale })
+    // Payments made on the Payables page are kept by an edit; send the stored
+    // payables back so the screen shows them rather than the form's guess.
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...sale.toObject(),
+        suppliers: await getSaleSuppliers(store, sale._id),
+      },
+    })
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to update sale"
@@ -637,7 +665,7 @@ export async function DELETE(
       )
     }
 
-    const saleItems = sale.items as SaleItemForRestock[]
+    const saleItems = stockLinesOf(sale.items as SaleItemForRestock[])
     const restockQuantities = getRestockQuantities(saleItems)
     const linkedReturns = await ReturnModel.find({ saleId: sale._id, store })
       .select("returnItems replacementItems")
@@ -712,6 +740,16 @@ export async function DELETE(
           { saleId: sale._id, store, deletedAt: null },
           { $set: deletionMeta },
           { session: dbSession }
+        )
+        // What was owed to shops for sourced lines leaves with the sale.
+        await setSalePayablesDeleted(
+          {
+            store,
+            saleId: sale._id,
+            deletedAt: deletionMeta.deletedAt,
+            deletedBy: session.userId,
+          },
+          dbSession
         )
         if (linkedReturns.length > 0) {
           await ReturnModel.deleteMany(

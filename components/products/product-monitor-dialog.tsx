@@ -160,8 +160,8 @@ function StatTile({
   unit: string
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-3">
-      <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+    <div className="rounded-lg border border-border bg-card p-3">
+      <p className="text-xs font-medium text-muted-foreground">
         {label}
       </p>
       <p className="mt-1 text-lg font-semibold">
@@ -183,19 +183,31 @@ export function ProductMonitorDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const [data, setData] = useState<MovementData | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [rangeKey, setRangeKey] = useState<string>("all")
+  // Results and the chosen range are tagged with the product object they
+  // belong to, so a fresh open shows loading and the default range without
+  // resetting state inside the effect.
+  const [result, setResult] = useState<{
+    for: MonitorProduct
+    data: MovementData | null
+    error: string | null
+  } | null>(null)
+  const [range, setRange] = useState<{
+    for: MonitorProduct | null
+    key: string
+  }>({ for: null, key: "all" })
+
+  const current = open && product ? product : null
+  const currentResult = current && result?.for === current ? result : null
+  const loading = current !== null && currentResult === null
+  const data = currentResult?.data ?? null
+  const error = currentResult?.error ?? null
+  const rangeKey = range.for === current ? range.key : "all"
+  const setRangeKey = (key: string) => setRange({ for: current, key })
 
   useEffect(() => {
     if (!open || !product) return
 
     let active = true
-    setLoading(true)
-    setError(null)
-    setData(null)
-    setRangeKey("all")
 
     fetch(`/api/products/${product._id}/movements`)
       .then(async (response) => {
@@ -203,19 +215,21 @@ export function ProductMonitorDialog({
         if (!response.ok || !body?.success) {
           throw new Error(body?.error ?? "Failed to load stock movements.")
         }
-        if (active) setData(body.data as MovementData)
+        if (active) {
+          setResult({ for: product, data: body.data as MovementData, error: null })
+        }
       })
       .catch((fetchError: unknown) => {
         if (active) {
-          setError(
-            fetchError instanceof Error
-              ? fetchError.message
-              : "Failed to load stock movements."
-          )
+          setResult({
+            for: product,
+            data: null,
+            error:
+              fetchError instanceof Error
+                ? fetchError.message
+                : "Failed to load stock movements.",
+          })
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false)
       })
 
     return () => {
@@ -234,7 +248,7 @@ export function ProductMonitorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Stock monitor — {product?.name ?? "Product"}</DialogTitle>
           <DialogDescription>
@@ -244,21 +258,28 @@ export function ProductMonitorDialog({
         </DialogHeader>
 
         {loading ? (
-          <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">
+          <div
+            role="status"
+            className="flex h-56 items-center justify-center text-sm text-muted-foreground"
+          >
             Loading stock movements…
           </div>
         ) : error ? (
-          <div className="flex h-40 items-center justify-center text-sm text-destructive">
+          <div
+            role="alert"
+            className="flex h-40 items-center justify-center rounded-md border border-destructive/30 bg-destructive/10 px-4 text-center text-sm text-destructive"
+          >
             {error}
           </div>
         ) : data && view ? (
           <div className="space-y-5">
             {hasAnyHistory ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div role="group" aria-label="Time range" className="flex flex-wrap gap-1.5">
                 {RANGES.map((range) => (
                   <Button
                     key={range.key}
                     size="sm"
+                    aria-pressed={rangeKey === range.key}
                     variant={rangeKey === range.key ? "default" : "outline"}
                     onClick={() => setRangeKey(range.key)}
                   >
@@ -284,7 +305,7 @@ export function ProductMonitorDialog({
             </div>
 
             {!view.hasEvents ? (
-              <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
+              <div className="rounded-lg border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
                 {hasAnyHistory
                   ? "No stock movements in this time range."
                   : "No stock movements recorded yet for this product."}
@@ -293,7 +314,7 @@ export function ProductMonitorDialog({
               <>
                 <section className="space-y-2">
                   <h3 className="text-sm font-semibold">Stock level over time</h3>
-                  <div className="rounded-xl border border-border bg-card p-3">
+                  <div className="rounded-lg border border-border bg-card p-3">
                     <StockBalanceChart
                       data={view.balanceSeries}
                       granularity={granularity}
@@ -306,20 +327,22 @@ export function ProductMonitorDialog({
                   <h3 className="text-sm font-semibold">
                     Movement volume by reason
                   </h3>
-                  <div className="rounded-xl border border-border bg-card p-3">
+                  <div className="rounded-lg border border-border bg-card p-3">
                     <StockBreakdownChart data={view.breakdown} unit={unit} />
                   </div>
                   <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                       <span
-                        className="size-2.5 rounded-full"
+                        aria-hidden="true"
+                        className="size-2.5 rounded-sm"
                         style={{ background: "var(--chart-1)" }}
                       />
                       Stock in
                     </span>
                     <span className="flex items-center gap-1.5">
                       <span
-                        className="size-2.5 rounded-full"
+                        aria-hidden="true"
+                        className="size-2.5 rounded-sm"
                         style={{ background: "var(--chart-2)" }}
                       />
                       Stock out
@@ -329,7 +352,7 @@ export function ProductMonitorDialog({
 
                 <section className="space-y-2">
                   <h3 className="text-sm font-semibold">Movement history</h3>
-                  <div className="overflow-hidden rounded-xl border border-border">
+                  <div className="overflow-hidden rounded-lg border border-border">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -354,10 +377,10 @@ export function ProductMonitorDialog({
                               </TableCell>
                               <TableCell>
                                 <span
-                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${
+                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${
                                     isIn
-                                      ? "bg-success/10 text-success"
-                                      : "bg-warning/10 text-warning"
+                                      ? "bg-success/10 text-success ring-success/20"
+                                      : "bg-warning/10 text-warning ring-warning/20"
                                   }`}
                                 >
                                   {isIn ? (

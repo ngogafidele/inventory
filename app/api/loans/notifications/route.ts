@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { connectToDatabase } from "@/lib/db/connection"
 import { Sale } from "@/lib/db/models/Sale"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import { requireAuth } from "@/lib/auth/middleware"
 import { resolveStoreFromRequest } from "@/lib/auth/session"
 import {
@@ -20,6 +21,14 @@ type NotificationSale = {
     customerPhone?: string
     paymentDate?: Date
   }
+}
+
+type NotificationPayable = {
+  _id: { toString(): string }
+  supplierName: string
+  supplierPhone?: string
+  remainingBalance: number
+  dueDate?: Date | null
 }
 
 export async function GET(request: NextRequest) {
@@ -55,7 +64,18 @@ export async function GET(request: NextRequest) {
       .sort({ "outstanding.paymentDate": 1, createdAt: -1 })
       .lean<NotificationSale[]>()
 
-    const notifications: LoanNotification[] = sales
+    // Money owed to outside shops for sourced items, due today or overdue.
+    const payables = await SupplierPayable.find({
+      store,
+      status: "unpaid",
+      deletedAt: null,
+      dueDate: { $lt: tomorrowStart },
+    })
+      .select("supplierName supplierPhone remainingBalance dueDate")
+      .sort({ dueDate: 1, createdAt: -1 })
+      .lean<NotificationPayable[]>()
+
+    const loanNotifications: LoanNotification[] = sales
       .filter((sale) => sale.outstanding?.paymentDate)
       .map((sale) => {
         const paymentDate = sale.outstanding?.paymentDate
@@ -64,6 +84,7 @@ export async function GET(request: NextRequest) {
 
         return {
           id: sale._id.toString(),
+          kind: "loan" as const,
           customerName:
             sale.outstanding?.customerName?.trim() || "Unknown customer",
           customerPhone: sale.outstanding?.customerPhone,
@@ -76,6 +97,29 @@ export async function GET(request: NextRequest) {
           status,
         }
       })
+
+    const payableNotifications: LoanNotification[] = payables
+      .filter((payable) => payable.dueDate)
+      .map((payable) => ({
+        id: payable._id.toString(),
+        kind: "payable" as const,
+        customerName: payable.supplierName,
+        customerPhone: payable.supplierPhone || undefined,
+        amount: payable.remainingBalance,
+        paymentDateLabel: formatInKigali(payable.dueDate ?? undefined, {
+          year: "numeric",
+          month: "short",
+          day: "2-digit",
+        }),
+        status:
+          payable.dueDate && payable.dueDate < todayStart ? "overdue" : "due",
+      }))
+
+    // Overdue first across both kinds, so nothing urgent is pushed off the list.
+    const notifications = [...loanNotifications, ...payableNotifications].sort(
+      (a, b) =>
+        (a.status === "overdue" ? 0 : 1) - (b.status === "overdue" ? 0 : 1)
+    )
 
     return NextResponse.json({ success: true, data: notifications })
   } catch (error) {

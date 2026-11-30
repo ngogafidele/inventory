@@ -20,12 +20,13 @@ export function LogoutButton() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
+      className="text-muted-foreground hover:text-foreground"
       onClick={handleLogout}
       disabled={isPending}
     >
-      <LogOut className="mr-2 size-4" />
+      <LogOut aria-hidden="true" className="size-4" />
       Sign out
     </Button>
   )

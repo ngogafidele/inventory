@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { FieldError, RequiredMark } from "@/components/ui/field-error"
 import {
   Select,
   SelectContent,
@@ -132,6 +133,13 @@ export function OutstandingManager({
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
   const [error, setError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<string | null>(null)
+  // Client-side validation errors are shown under the field they belong to.
+  const fieldError = (field: string) => (errorField === field ? error : null)
+  const showFieldError = (field: string, message: string) => {
+    setErrorField(field)
+    setError(message)
+  }
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<OutstandingSale | null>(null)
@@ -189,6 +197,7 @@ export function OutstandingManager({
 
   const openPaymentDialog = (sale: OutstandingSale) => {
     setError(null)
+    setErrorField(null)
     setPaymentTarget(sale)
     setPaymentAmount(String(getRemainingBalance(sale)))
     setPaymentNotes("")
@@ -197,6 +206,7 @@ export function OutstandingManager({
 
   const downloadPdf = async (sale: OutstandingSale) => {
     setError(null)
+    setErrorField(null)
 
     const customerName = sale.outstanding?.customerName?.trim()
     if (!customerName) {
@@ -236,20 +246,23 @@ export function OutstandingManager({
 
   const recordPayment = async () => {
     if (!paymentTarget) return
+    setErrorField(null)
 
     const amount = Number(paymentAmount)
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Enter a payment amount greater than zero.")
+      showFieldError("paymentAmount", "Enter a payment amount greater than zero.")
       return
     }
 
     const remainingBalance = getRemainingBalance(paymentTarget)
     if (amount > remainingBalance) {
-      setError("Payment amount cannot exceed the remaining loan balance.")
+      showFieldError("paymentAmount", "Payment amount cannot exceed the remaining loan balance.")
       return
     }
 
     setError(null)
+
+    setErrorField(null)
     setUpdatingId(paymentTarget._id)
 
     try {
@@ -299,6 +312,8 @@ export function OutstandingManager({
     if (!deleteTarget) return
 
     setError(null)
+
+    setErrorField(null)
     setDeleteError(null)
     setDeletingId(deleteTarget._id)
 
@@ -375,20 +390,21 @@ export function OutstandingManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Receivables
           </p>
-          <h2 className="text-2xl font-semibold">Loans</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Loans</h2>
           <p className="text-sm text-muted-foreground">
             Track loans and follow up on expected payments.
           </p>
         </div>
         <div className="relative w-full sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
+            aria-label="Search by customer name or number"
             placeholder="Search by customer name or number"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -397,7 +413,7 @@ export function OutstandingManager({
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
           From
           <Input
             type="date"
@@ -407,7 +423,7 @@ export function OutstandingManager({
             aria-label="Filter loans from date"
           />
         </label>
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
           To
           <Input
             type="date"
@@ -439,147 +455,164 @@ export function OutstandingManager({
         />
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Sale Date</TableHead>
-            <TableHead>Customer</TableHead>
-            <TableHead>Phone</TableHead>
-            <TableHead>Payment Date</TableHead>
-            <TableHead>Items</TableHead>
-            <TableHead>Recorded By</TableHead>
-            <TableHead>Total Loan</TableHead>
-            <TableHead>Paid</TableHead>
-            <TableHead>Remaining</TableHead>
-            <TableHead>Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {filteredSales.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={10} className="text-muted-foreground">
-                No loans found.
-              </TableCell>
+              <TableHead data-sticky-col>Sale Date</TableHead>
+              <TableHead>Customer</TableHead>
+              <TableHead>Phone</TableHead>
+              <TableHead>Payment Date</TableHead>
+              <TableHead>Items</TableHead>
+              <TableHead>Recorded By</TableHead>
+              <TableHead className="text-right">Total Loan</TableHead>
+              <TableHead className="text-right">Paid</TableHead>
+              <TableHead className="text-right">Remaining</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
-          ) : (
-            filteredSales.map((sale, saleIndex) => {
-              const paymentDate = sale.outstanding?.paymentDate
-              const paymentDateLabel = paymentDate
-                ? formatInKigali(paymentDate, {
-                    year: "numeric",
-                    month: "short",
-                    day: "2-digit",
-                  })
-                : "-"
-              const amountPaid = getAmountPaid(sale)
-              const remainingBalance = getRemainingBalance(sale)
-              const payments = sale.payments ?? []
+          </TableHeader>
+          <TableBody>
+            {filteredSales.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
+                  No loans found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredSales.map((sale, saleIndex) => {
+                const paymentDate = sale.outstanding?.paymentDate
+                const paymentDateLabel = paymentDate
+                  ? formatInKigali(paymentDate, {
+                      year: "numeric",
+                      month: "short",
+                      day: "2-digit",
+                    })
+                  : "-"
+                const amountPaid = getAmountPaid(sale)
+                const remainingBalance = getRemainingBalance(sale)
+                const payments = sale.payments ?? []
 
-              return (
-                <Fragment key={sale._id}>
-                  <TableRow
-                    className={
-                      saleIndex % 2 === 1
-                        ? "bg-muted/60 hover:bg-muted/70"
-                        : undefined
-                    }
-                  >
-                    <TableCell>{sale.createdAtLabel ?? "-"}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      {sale.outstanding?.customerName ?? "-"}
-                    </TableCell>
-                    <TableCell>
-                      {sale.outstanding?.customerPhone ?? "-"}
-                    </TableCell>
-                    <TableCell>{paymentDateLabel}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      {summarizeItems(sale.items)}
-                    </TableCell>
-                    <TableCell>{sale.createdByName ?? "-"}</TableCell>
-                    <TableCell>{formatCurrency(sale.totalAmount)}</TableCell>
-                    <TableCell>{formatCurrency(amountPaid)}</TableCell>
-                    <TableCell>{formatCurrency(remainingBalance)}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          onClick={() => downloadPdf(sale)}
-                        >
-                          <Download className="size-4" />
-                          PDF
-                        </Button>
-                        <Button
-                          size="sm"
-                          type="button"
-                          onClick={() => openPaymentDialog(sale)}
-                          disabled={updatingId === sale._id}
-                        >
-                          <CreditCard className="size-4" />
-                          {updatingId === sale._id ? "Saving..." : "Payment"}
-                        </Button>
-                        {isAdmin ? (
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            type="button"
-                            onClick={() => setDeleteTarget(sale)}
-                            disabled={deletingId === sale._id}
-                          >
-                            <Trash2 className="size-4" />
-                            Delete
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                  {payments.length > 0 ? (
+                return (
+                  <Fragment key={sale._id}>
                     <TableRow
                       className={
                         saleIndex % 2 === 1
-                          ? "bg-muted/60 hover:bg-muted/70"
+                          ? "bg-muted/30"
                           : undefined
                       }
                     >
-                      <TableCell
-                        colSpan={10}
-                        className="text-xs text-muted-foreground"
-                      >
-                        <span className="font-medium text-foreground">
-                          Payments:
-                        </span>{" "}
-                        {payments
-                          .map((payment) => {
-                            const paidAt = payment.paidAt
-                              ? formatInKigali(payment.paidAt, {
-                                  year: "numeric",
-                                  month: "short",
-                                  day: "2-digit",
-                                })
-                              : "-"
-                            const notes = payment.notes?.trim()
-                            return `${formatCurrency(payment.amount)} via ${getPaymentMethodLabel(
-                              payment.paymentMethod
-                            )} on ${paidAt}${notes ? ` (${notes})` : ""}`
-                          })
-                          .join("; ")}
+                      <TableCell data-sticky-col>
+                        <div className="w-32 whitespace-normal sm:w-auto sm:whitespace-nowrap">
+                          {sale.createdAtLabel ?? "-"}
+                          <span className="mt-0.5 block font-medium text-foreground sm:hidden">
+                            {sale.outstanding?.customerName ?? "-"}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-normal font-medium">
+                        {sale.outstanding?.customerName ?? "-"}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {sale.outstanding?.customerPhone ?? "-"}
+                      </TableCell>
+                      <TableCell>{paymentDateLabel}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {summarizeItems(sale.items)}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {sale.createdByName ?? "-"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {formatCurrency(sale.totalAmount)}
+                      </TableCell>
+                      <TableCell className="text-right text-success">
+                        {formatCurrency(amountPaid)}
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">
+                        {formatCurrency(remainingBalance)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => downloadPdf(sale)}
+                          >
+                            <Download className="size-4" />
+                            PDF
+                          </Button>
+                          <Button
+                            size="sm"
+                            type="button"
+                            onClick={() => openPaymentDialog(sale)}
+                            disabled={updatingId === sale._id}
+                          >
+                            <CreditCard className="size-4" />
+                            {updatingId === sale._id ? "Saving..." : "Payment"}
+                          </Button>
+                          {isAdmin ? (
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              type="button"
+                              onClick={() => setDeleteTarget(sale)}
+                              disabled={deletingId === sale._id}
+                            >
+                              <Trash2 className="size-4" />
+                              Delete
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
-                  ) : null}
-                </Fragment>
-              )
-            })
-          )}
-        </TableBody>
-      </Table>
+                    {payments.length > 0 ? (
+                      <TableRow
+                        className={
+                          saleIndex % 2 === 1
+                            ? "bg-muted/30"
+                            : undefined
+                        }
+                      >
+                        <TableCell
+                          colSpan={10}
+                          className="h-auto border-l-2 border-l-success/40 py-1.5 text-xs whitespace-normal text-muted-foreground"
+                        >
+                          <span className="font-medium text-foreground">
+                            Payments:
+                          </span>{" "}
+                          {payments
+                            .map((payment) => {
+                              const paidAt = payment.paidAt
+                                ? formatInKigali(payment.paidAt, {
+                                    year: "numeric",
+                                    month: "short",
+                                    day: "2-digit",
+                                  })
+                                : "-"
+                              const notes = payment.notes?.trim()
+                              return `${formatCurrency(payment.amount)} via ${getPaymentMethodLabel(
+                                payment.paymentMethod
+                              )} on ${paidAt}${notes ? ` (${notes})` : ""}`
+                            })
+                            .join("; ")}
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </Fragment>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
       {isAdmin ? (
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs sm:p-5">
           <div>
-            <h3 className="text-lg font-semibold">Deleted Loans</h3>
+            <h3 className="text-base font-semibold">Deleted Loans</h3>
             <p className="text-sm text-muted-foreground">
               Retained for records and excluded from all business numbers.
               Restoring returns a loan to the active list and re-applies its
@@ -588,68 +621,74 @@ export function OutstandingManager({
           </div>
 
           {restoreError ? (
-            <p className="text-sm text-destructive">{restoreError}</p>
+            <p role="alert" className="text-sm text-destructive">{restoreError}</p>
           ) : null}
 
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Sale Date</TableHead>
-                <TableHead>Customer</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Items</TableHead>
-                <TableHead>Total Loan</TableHead>
-                <TableHead>Remaining</TableHead>
-                <TableHead>Deleted By</TableHead>
-                <TableHead>Deleted On</TableHead>
-                <TableHead>Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredDeletedSales.length === 0 ? (
+          <div className="overflow-hidden rounded-md border border-border">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={9} className="text-muted-foreground">
-                    {dateFrom || dateTo || search.trim()
-                      ? "No matching deleted loans."
-                      : "No deleted loans."}
-                  </TableCell>
+                  <TableHead>Sale Date</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>Phone</TableHead>
+                  <TableHead>Items</TableHead>
+                  <TableHead className="text-right">Total Loan</TableHead>
+                  <TableHead className="text-right">Remaining</TableHead>
+                  <TableHead>Deleted By</TableHead>
+                  <TableHead>Deleted On</TableHead>
+                  <TableHead>Action</TableHead>
                 </TableRow>
-              ) : (
-                filteredDeletedSales.map((sale) => (
-                  <TableRow key={sale._id}>
-                    <TableCell>{sale.createdAtLabel ?? "-"}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      {sale.outstanding?.customerName ?? "-"}
-                    </TableCell>
-                    <TableCell>
-                      {sale.outstanding?.customerPhone ?? "-"}
-                    </TableCell>
-                    <TableCell className="whitespace-normal">
-                      {summarizeItems(sale.items)}
-                    </TableCell>
-                    <TableCell>{formatCurrency(sale.totalAmount)}</TableCell>
-                    <TableCell>
-                      {formatCurrency(getRemainingBalance(sale))}
-                    </TableCell>
-                    <TableCell>{sale.deletedByName ?? "-"}</TableCell>
-                    <TableCell>{sale.deletedAtLabel ?? "-"}</TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setRestoreTarget(sale)}
-                        disabled={restoringId === sale._id}
-                      >
-                        <RotateCcw className="size-4" />
-                        {restoringId === sale._id ? "Restoring..." : "Restore"}
-                      </Button>
+              </TableHeader>
+              <TableBody>
+                {filteredDeletedSales.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                      {dateFrom || dateTo || search.trim()
+                        ? "No matching deleted loans."
+                        : "No deleted loans."}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : (
+                  filteredDeletedSales.map((sale) => (
+                    <TableRow key={sale._id}>
+                      <TableCell>{sale.createdAtLabel ?? "-"}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        {sale.outstanding?.customerName ?? "-"}
+                      </TableCell>
+                      <TableCell>
+                        {sale.outstanding?.customerPhone ?? "-"}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        {summarizeItems(sale.items)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {formatCurrency(sale.totalAmount)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {formatCurrency(getRemainingBalance(sale))}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {sale.deletedByName ?? "-"}
+                      </TableCell>
+                      <TableCell>{sale.deletedAtLabel ?? "-"}</TableCell>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setRestoreTarget(sale)}
+                          disabled={restoringId === sale._id}
+                        >
+                          <RotateCcw className="size-4" />
+                          {restoringId === sale._id ? "Restoring..." : "Restore"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </section>
       ) : null}
 
@@ -675,17 +714,17 @@ export function OutstandingManager({
                 {paymentTarget?.outstanding?.customerName ?? "-"}
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Total
                 </p>
                 <p className="font-semibold">
                   {formatCurrency(paymentTarget?.totalAmount ?? 0)}
                 </p>
               </div>
-              <div>
-                <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Paid
                 </p>
                 <p className="font-semibold">
@@ -694,8 +733,8 @@ export function OutstandingManager({
                   )}
                 </p>
               </div>
-              <div>
-                <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
                   Remaining
                 </p>
                 <p className="font-semibold">
@@ -705,17 +744,24 @@ export function OutstandingManager({
                 </p>
               </div>
             </div>
-            <label className="grid gap-1 text-sm">
-              Amount paid
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              <span>
+                Amount paid
+                <RequiredMark />
+              </span>
               <Input
+                aria-invalid={fieldError("paymentAmount") ? true : undefined}
+                aria-describedby={fieldError("paymentAmount") ? "loan-payment-amount-error" : undefined}
+                aria-required="true"
                 type="number"
                 min="0"
                 step="0.01"
                 value={paymentAmount}
                 onChange={(event) => setPaymentAmount(event.target.value)}
               />
+              <FieldError id="loan-payment-amount-error" message={fieldError("paymentAmount")} />
             </label>
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Payment method
               <Select
                 value={paymentMethod}
@@ -733,7 +779,7 @@ export function OutstandingManager({
                 </SelectContent>
               </Select>
             </label>
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Notes
               <Input
                 value={paymentNotes}

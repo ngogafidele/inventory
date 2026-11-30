@@ -198,6 +198,43 @@ stock and is rejected if the sale already has an invoice.
 Loan notifications identify accounts due today or already overdue and refresh
 when relevant sales are created, settled, or deleted.
 
+### Items From Other Shops And Payables
+
+When a customer wants something the branch does not have, staff can buy it
+from an outside shop and sell it on in the same sale. On the sales form, a
+line is either **From stock** or **From another shop**; one sale can mix both.
+
+A line from another shop (a *sourced* line) records the item name, unit,
+quantity, selling price, the price paid per unit, and the shop's name. It has
+no product and never touches stock: there is no stock check, no stock
+movement, and no low-stock alert. Its cost of goods is the price paid, so
+reports show its profit like any other line.
+
+For each shop on a sale, the form has a **Paid** checkbox, unticked by
+default:
+
+- **Ticked:** the shop was paid in full now, with cash, bank, or mobile money.
+- **Unticked:** the amount is owed to the shop. A date to pay by is optional;
+  only owed amounts with a date appear in the notification bell.
+
+Each shop on a sale gets one payable record (`SupplierPayable`), created in
+the same transaction as the sale. The **Payables** page lists what is owed,
+flags overdue amounts, and records payments to a shop (part or full). Staff
+and administrators can both record sourced lines and payments. Payables due
+today or overdue appear in the header notification bell with loan reminders.
+
+Rules:
+
+- Sourced lines cannot be returned through Returns. An administrator corrects
+  the sale instead.
+- Editing a sale keeps payments already made to a shop. The edit is refused if
+  it would remove a shop that has been paid, or lower a shop's cost below what
+  was paid to it.
+- Deleting a sale hides its payables; restoring the sale brings them back.
+- Cash & Bank decreases by each payment to a shop on the day it is paid.
+  The unpaid remainder appears on the balance sheet as **Accounts Payable**.
+- The shops also appear under Suppliers on the Customers/Suppliers page.
+
 ### Returns
 
 Returns restore returned product quantities to inventory and are included as
@@ -232,6 +269,7 @@ Administrative reports provide:
 - Inventory cost and retail valuation
 - Sales and product counts
 - Outstanding loan value
+- Amounts owed to other shops ("Owed to Shops") for items bought in the period
 - Product movement and recent sales
 
 Reports use a selected date range and are available in both screen and PDF
@@ -278,6 +316,7 @@ MongoDB collections represented by Mongoose models include:
 - `Sale` and `Return`
 - `Invoice` and `Proforma`
 - `Expense`
+- `SupplierPayable` (what is owed to outside shops for sourced sale lines)
 - `StockAdjustment`
 - `Alert`
 - `NumberSequence`
@@ -301,6 +340,8 @@ MongoDB collections represented by Mongoose models include:
 
 - Preserve store scoping on every query and mutation.
 - Preserve stock reconciliation when changing sale or return behavior.
+  Sourced sale lines (`source: "sourced"`) have no `productId` and must be
+  skipped by any code that moves or rebuilds stock (use `stockLinesOf`).
 - Keep financial calculation changes consistent between screen reports and PDF
   reports.
 - Keep document branch identity aligned with the selected store.

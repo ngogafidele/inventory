@@ -38,6 +38,8 @@ export type StoreReport = {
   invoices: number
   unpaidInvoices: number
   outstanding: number
+  // Still owed to other shops for items bought in the period.
+  payables: number
   adjustments: number
   cash: number
   bank: number
@@ -144,6 +146,7 @@ function sumReports(reports: StoreReport[]) {
       invoices: total.invoices + report.invoices,
       unpaidInvoices: total.unpaidInvoices + report.unpaidInvoices,
       outstanding: total.outstanding + report.outstanding,
+      payables: total.payables + report.payables,
       adjustments: total.adjustments + report.adjustments,
       cash: total.cash + report.cash,
       bank: total.bank + report.bank,
@@ -161,6 +164,7 @@ function sumReports(reports: StoreReport[]) {
       invoices: 0,
       unpaidInvoices: 0,
       outstanding: 0,
+      payables: 0,
       adjustments: 0,
       cash: 0,
       bank: 0,
@@ -328,6 +332,12 @@ function drawMetrics(doc: ReportPdfDocument, y: number, totals: ReturnType<typeo
       value: formatCurrency(totals.outstanding),
       fill: totals.outstanding > 0 ? "#ffe9d6" : "#eef2f7",
       border: totals.outstanding > 0 ? "#e4a166" : "#b9c3d0",
+    },
+    {
+      label: "Owed to Shops",
+      value: formatCurrency(totals.payables),
+      fill: totals.payables > 0 ? "#ffe9d6" : "#eef2f7",
+      border: totals.payables > 0 ? "#e4a166" : "#b9c3d0",
     },
     {
       label: "Cash Payments",

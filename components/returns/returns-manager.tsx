@@ -1,13 +1,14 @@
 "use client"
 
 // Manages return transactions and the associated stock-restoration UI.
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Pencil, Plus, Trash2 } from "lucide-react"
 import { formatCurrency } from "@/lib/utils/format"
 import { formatInKigali } from "@/lib/utils/time"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { FieldError, RequiredMark } from "@/components/ui/field-error"
 import { PasswordConfirmDialog } from "@/components/auth/password-confirm-dialog"
 import {
   Table,
@@ -82,6 +83,13 @@ export function ReturnsManager({
   const [returns, setReturns] = useState(initialReturns)
   const [notes, setNotes] = useState("")
   const [error, setError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<string | null>(null)
+  // Client-side validation errors are shown under the field they belong to.
+  const fieldError = (field: string) => (errorField === field ? error : null)
+  const showFieldError = (field: string, message: string) => {
+    setErrorField(field)
+    setError(message)
+  }
   const [submitting, setSubmitting] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -103,17 +111,12 @@ export function ReturnsManager({
   const visibleStart = returns.length === 0 ? 0 : pageStart + 1
   const visibleEnd = Math.min(pageStart + RETURNS_PER_PAGE, returns.length)
 
-  useEffect(() => {
-    if (currentPage > pageCount) {
-      setCurrentPage(pageCount)
-    }
-  }, [currentPage, pageCount])
-
   const resetForm = () => {
     setSelectedSaleId("")
     setReturnLines([])
     setNotes("")
     setError(null)
+    setErrorField(null)
     setActiveReturnId(null)
   }
 
@@ -125,6 +128,7 @@ export function ReturnsManager({
   const selectSale = (saleId: string) => {
     setSelectedSaleId(saleId)
     setError(null)
+    setErrorField(null)
     const sale = saleMap.get(saleId)
     if (!sale) {
       setReturnLines([])
@@ -149,6 +153,7 @@ export function ReturnsManager({
     setSelectedSaleId(entry.saleId ?? "")
     setNotes(entry.notes ?? "")
     setError(null)
+    setErrorField(null)
     setReturnLines(
       entry.returnItems.map((item) => {
         // Matched per product and unit sold: a crate and loose bottles of
@@ -201,9 +206,10 @@ export function ReturnsManager({
 
   const submitReturn = async () => {
     setError(null)
+    setErrorField(null)
 
     if (!activeReturnId && !selectedSaleId) {
-      setError("Select the sale being returned.")
+      showFieldError("sale", "Select the sale being returned.")
       return
     }
 
@@ -309,6 +315,7 @@ export function ReturnsManager({
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
     setDeleteError(null)
 
     try {
@@ -338,12 +345,12 @@ export function ReturnsManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Customer Service
           </p>
-          <h2 className="text-2xl font-semibold">Returns</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Returns</h2>
           <p className="text-sm text-muted-foreground">
             Logged in as: {currentUserLabel}
           </p>
@@ -361,13 +368,13 @@ export function ReturnsManager({
       ) : null}
 
       {formOpen ? (
-        <section className="space-y-5 rounded-2xl border border-border bg-card p-4 sm:p-5">
+        <section className="space-y-5 rounded-lg border border-border bg-card p-4 shadow-xs sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">
                 {activeReturnId ? "Editing" : "New"} return
               </p>
-              <h3 className="text-lg font-semibold">
+              <h3 className="text-base font-semibold">
                 {activeReturnId ? "Edit return" : "Add return"}
               </h3>
             </div>
@@ -395,12 +402,18 @@ export function ReturnsManager({
                 </p>
               ) : null
             ) : (
-              <label className="grid gap-1 text-sm">
-                Sale being returned
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                <span>
+                  Sale being returned
+                  <RequiredMark />
+                </span>
                 <select
+                  aria-invalid={fieldError("sale") ? true : undefined}
+                  aria-describedby={fieldError("sale") ? "return-sale-error" : undefined}
+                  aria-required="true"
                   value={selectedSaleId}
                   onChange={(event) => selectSale(event.target.value)}
-                  className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+                  className="h-9 rounded-md border border-input bg-card px-3 text-sm font-normal text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 pointer-coarse:h-11"
                 >
                   <option value="">Select a sale…</option>
                   {sales.map((sale) => (
@@ -410,26 +423,27 @@ export function ReturnsManager({
                     </option>
                   ))}
                 </select>
+                <FieldError id="return-sale-error" message={fieldError("sale")} />
               </label>
             )}
 
             {returnLines.length > 0 ? (
               <div className="space-y-3">
-                <h4 className="text-lg font-semibold">Items to return</h4>
+                <h4 className="text-base font-semibold">Items to return</h4>
                 {returnLines.map((line, index) => (
                   <div
                     key={`${line.productId}|${line.unit}`}
-                    className="grid gap-3 rounded-lg border border-border/80 p-3 md:grid-cols-[1.6fr_0.8fr_1fr]"
+                    className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-[1.6fr_0.8fr_1fr]"
                   >
                     <div className="grid gap-1 text-sm">
                       <span className="font-medium">{line.name}</span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs font-normal text-muted-foreground">
                         {line.sku ? `${line.sku} · ` : ""}Returnable:{" "}
                         {line.maxQuantity} {line.unit}
                       </span>
                     </div>
 
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Quantity ({line.unit})
                       <Input
                         type="number"
@@ -444,7 +458,7 @@ export function ReturnsManager({
                       />
                     </label>
 
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Unit Price
                       <Input
                         type="number"
@@ -467,7 +481,7 @@ export function ReturnsManager({
               </p>
             ) : null}
 
-            <div className="grid gap-3 rounded-lg border border-border/80 p-3 text-sm md:grid-cols-2">
+            <div className="grid gap-3 rounded-lg border border-border p-3 text-sm md:grid-cols-2">
               <div>
                 <p className="text-xs text-muted-foreground">Return Total</p>
                 <p className="text-base font-semibold">
@@ -482,17 +496,17 @@ export function ReturnsManager({
               </div>
             </div>
 
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Notes (optional)
               <textarea
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                className="min-h-20 rounded-md border border-border px-3 py-2"
+                className="min-h-20 w-full rounded-md border border-input bg-card px-3 py-2 text-base font-normal text-foreground shadow-xs transition-[color,border-color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm"
                 placeholder="Reason for return, customer details, etc."
               />
             </label>
 
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </div>
 
           <div className="flex flex-wrap justify-end gap-2">
@@ -519,82 +533,88 @@ export function ReturnsManager({
       ) : null}
 
       {!formOpen && error ? (
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{error}</p>
       ) : null}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Time</TableHead>
-            <TableHead>Returned Items</TableHead>
-            <TableHead>Total</TableHead>
-            <TableHead>Logged By</TableHead>
-            <TableHead>Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {paginatedReturns.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={5} className="text-muted-foreground">
-                No returns recorded yet.
-              </TableCell>
+              <TableHead>Time</TableHead>
+              <TableHead>Returned Items</TableHead>
+              <TableHead className="text-right">Total</TableHead>
+              <TableHead>Logged By</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
-          ) : (
-            paginatedReturns.map((entry, returnIndex) => (
-              <TableRow
-                key={entry._id}
-                className={
-                  returnIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
-                    : undefined
-                }
-              >
-                <TableCell>{entry.createdAtLabel ?? "-"}</TableCell>
-                <TableCell>
-                  <div className="space-y-1">
-                    {entry.returnItems.map((item, index) => (
-                      <p key={`${entry._id}-return-${item.productId}-${index}`}>
-                        <span className="font-medium">{getItemLabel(item)}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {" "}- {item.quantity} {item.unit ?? "pcs"}
-                        </span>
-                      </p>
-                    ))}
-                  </div>
-                </TableCell>
-                <TableCell>{formatCurrency(entry.totalReturnAmount)}</TableCell>
-                <TableCell>{entry.createdByName ?? "Unknown User"}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openEdit(entry)}
-                    >
-                      <Pencil className="size-4" />
-                      Edit
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setDeleteError(null)
-                        setDeleteTarget(entry._id)
-                      }}
-                      disabled={submitting}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </Button>
-                  </div>
+          </TableHeader>
+          <TableBody>
+            {paginatedReturns.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                  No returns recorded yet.
                 </TableCell>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            ) : (
+              paginatedReturns.map((entry, returnIndex) => (
+                <TableRow
+                  key={entry._id}
+                  className={
+                    returnIndex % 2 === 1
+                      ? "bg-muted/30"
+                      : undefined
+                  }
+                >
+                  <TableCell>{entry.createdAtLabel ?? "-"}</TableCell>
+                  <TableCell>
+                    <div className="space-y-1">
+                      {entry.returnItems.map((item, index) => (
+                        <p key={`${entry._id}-return-${item.productId}-${index}`}>
+                          <span className="font-medium">{getItemLabel(item)}</span>
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {" "}- {item.quantity} {item.unit ?? "pcs"}
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right font-medium">
+                    {formatCurrency(entry.totalReturnAmount)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {entry.createdByName ?? "Unknown User"}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEdit(entry)}
+                      >
+                        <Pencil className="size-4" />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setDeleteTarget(entry._id)
+                        }}
+                        disabled={submitting}
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground tabular-nums">
         <span>
           Showing {visibleStart}-{visibleEnd} of {returns.length}
         </span>
@@ -603,7 +623,7 @@ export function ReturnsManager({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
             disabled={safeCurrentPage <= 1}
           >
             Previous
@@ -613,7 +633,7 @@ export function ReturnsManager({
             variant="outline"
             size="sm"
             onClick={() =>
-              setCurrentPage((page) => Math.min(pageCount, page + 1))
+              setCurrentPage(Math.min(pageCount, safeCurrentPage + 1))
             }
             disabled={safeCurrentPage >= pageCount}
           >

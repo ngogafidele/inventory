@@ -1,11 +1,25 @@
 // Persists paid and credit sales together with their item value snapshots.
 import mongoose, { Schema } from "mongoose"
 
+// A sourced line was bought from an outside shop to fill this sale. It has no
+// product and never touches stock; basePrice is what was paid to the shop, and
+// what is owed lives in SupplierPayable. Lines without a source are stock lines.
+function isStockLine(this: { source?: string }) {
+  return this.source !== "sourced"
+}
+
 const SaleItemSchema = new Schema(
   {
-    productId: { type: Schema.Types.ObjectId, ref: "Product", required: true },
+    source: { type: String, enum: ["stock", "sourced"], default: "stock" },
+    productId: {
+      type: Schema.Types.ObjectId,
+      ref: "Product",
+      required: isStockLine,
+    },
     name: { type: String, required: true },
-    sku: { type: String, required: true },
+    sku: { type: String, required: isStockLine, default: "" },
+    // Sourced lines only: the shop the item was bought from.
+    supplierName: { type: String },
     unit: { type: String, required: true, default: "pcs" },
     quantity: { type: Number, required: true, min: 0.001 },
     // Package-unit snapshot, fixed when the line is saved so a later change to

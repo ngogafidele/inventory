@@ -3,7 +3,7 @@
 // Displays due and overdue loan alerts in the authenticated header.
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { AlertTriangle, Bell, Clock, ClipboardCheck } from "lucide-react"
+import { AlertTriangle, Bell, Clock, ClipboardCheck, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/utils/format"
 import type { LoanNotification } from "@/types/loan-notification"
@@ -114,8 +114,8 @@ export function LoanNotifications({ isAdmin = false }: { isAdmin?: boolean }) {
       <Button
         type="button"
         variant="outline"
-        size="icon-lg"
-        className="relative bg-background"
+        size="icon"
+        className="relative"
         aria-label={`${totalCount} notifications`}
         aria-expanded={open}
         onClick={() => {
@@ -123,16 +123,19 @@ export function LoanNotifications({ isAdmin = false }: { isAdmin?: boolean }) {
           setOpen((current) => !current)
         }}
       >
-        <Bell className="size-4" />
+        <Bell aria-hidden="true" className="size-4" />
         {totalCount > 0 ? (
-          <span className="absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[0.65rem] font-bold leading-5 text-white">
+          <span
+            aria-hidden="true"
+            className="absolute -top-1.5 -right-1.5 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[0.65rem] leading-5 font-semibold text-white tabular-nums ring-2 ring-card"
+          >
             {totalCount > 99 ? "99+" : totalCount}
           </span>
         ) : null}
       </Button>
 
       {open ? (
-        <div className="absolute left-0 top-11 z-40 w-[min(calc(100vw-1.5rem),24rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl md:left-auto md:right-0">
+        <div className="absolute top-full right-0 z-40 mt-2 w-[min(calc(100vw-2rem),24rem)] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md">
           <div className="border-b border-border px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -166,7 +169,7 @@ export function LoanNotifications({ isAdmin = false }: { isAdmin?: boolean }) {
               <div className="max-h-64 overflow-y-auto">
                 {pendingApprovals.slice(0, 8).map((item) => (
                   <a key={item.id} href={`/products?reviewRequest=${encodeURIComponent(item.id)}`}
-                    className="flex gap-3 border-t border-border/70 px-4 py-3 text-sm hover:bg-muted/70"
+                    className="flex gap-3 border-t border-border px-4 py-3 text-sm transition-colors outline-none hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     onClick={() => setOpen(false)}>
                     <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
                       <ClipboardCheck className="size-4" />
@@ -189,14 +192,15 @@ export function LoanNotifications({ isAdmin = false }: { isAdmin?: boolean }) {
             <div className="max-h-80 overflow-y-auto">
               {visibleNotifications.map((notification, notificationIndex) => {
                 const isOverdue = notification.status === "overdue"
-                const Icon = isOverdue ? AlertTriangle : Clock
+                const isPayable = notification.kind === "payable"
+                const Icon = isOverdue ? AlertTriangle : isPayable ? Store : Clock
 
                 return (
                   <Link
-                    key={notification.id}
-                    href="/outstanding"
-                    className={`flex gap-3 border-b border-border/70 px-4 py-3 text-sm transition last:border-b-0 hover:bg-muted/70 ${
-                      notificationIndex % 2 === 1 ? "bg-muted/60" : ""
+                    key={`${notification.kind ?? "loan"}-${notification.id}`}
+                    href={isPayable ? "/payables" : "/outstanding"}
+                    className={`flex gap-3 border-b border-border px-4 py-3 text-sm transition-colors outline-none last:border-b-0 hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                      notificationIndex % 2 === 1 ? "bg-muted/40" : ""
                     }`}
                     onClick={() => setOpen(false)}
                   >
@@ -225,6 +229,7 @@ export function LoanNotifications({ isAdmin = false }: { isAdmin?: boolean }) {
                         </span>
                       </span>
                       <span className="mt-1 block text-xs text-muted-foreground">
+                        {isPayable ? "You owe this shop · " : ""}
                         {notification.paymentDateLabel}
                         {notification.customerPhone
                           ? ` - ${notification.customerPhone}`

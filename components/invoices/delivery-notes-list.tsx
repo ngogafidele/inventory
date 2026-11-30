@@ -3,7 +3,7 @@
 // Lists and manages delivery notes for the selected branch.
 import { useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
-import { Download, Eye, Pencil, Search, Trash2 } from "lucide-react"
+import { Download, Eye, Pencil, Search, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -380,18 +380,19 @@ export function DeliveryNotesList({
   return (
     <div className="space-y-4">
       <div className="relative w-full sm:max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="pl-9"
+          aria-label="Search delivery notes"
           placeholder="Search delivery notes"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
         <Table>
           <TableHeader>
             <TableRow>
@@ -399,14 +400,14 @@ export function DeliveryNotesList({
               <TableHead>Delivery date</TableHead>
               <TableHead>Customer</TableHead>
               <TableHead>Location</TableHead>
-              <TableHead>Sales</TableHead>
+              <TableHead className="text-right">Sales</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visibleDeliveryNotes.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   No delivery notes found.
                 </TableCell>
               </TableRow>
@@ -416,17 +417,17 @@ export function DeliveryNotesList({
                   key={note._id}
                   className={
                     noteIndex % 2 === 1
-                      ? "bg-muted/60 hover:bg-muted/70"
+                      ? "bg-muted/30"
                       : undefined
                   }
                 >
-                  <TableCell className="font-semibold">
+                  <TableCell className="font-mono text-[0.8125rem] font-medium">
                     {note.deliveryNoteNumber}
                   </TableCell>
-                  <TableCell>{formatDate(note.deliveryDate)}</TableCell>
-                  <TableCell>{note.customerName}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatDate(note.deliveryDate)}</TableCell>
+                  <TableCell className="font-medium">{note.customerName}</TableCell>
                   <TableCell>{note.deliveryLocation}</TableCell>
-                  <TableCell>{note.saleIds.length}</TableCell>
+                  <TableCell className="text-right">{note.saleIds.length}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <Button
@@ -442,7 +443,8 @@ export function DeliveryNotesList({
                         variant="outline"
                         onClick={() => downloadPdf(note)}
                       >
-                        <Download className="size-4" />
+                        <Download aria-hidden="true" className="size-4" />
+                        <span className="sr-only">Download PDF</span>
                       </Button>
                       {canManageInvoices ? (
                         <Button
@@ -462,7 +464,8 @@ export function DeliveryNotesList({
                           onClick={() => deleteDeliveryNote(note)}
                           disabled={submitting}
                         >
-                          <Trash2 className="size-4" />
+                          <Trash2 aria-hidden="true" className="size-4" />
+                          <span className="sr-only">Delete</span>
                         </Button>
                       ) : null}
                     </div>
@@ -481,7 +484,7 @@ export function DeliveryNotesList({
           if (!open) resetForm()
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {activeNoteId ? "Edit delivery note" : "New delivery note"}
@@ -489,7 +492,7 @@ export function DeliveryNotesList({
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid gap-2">
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Search sale/customer
                 <Input
                   value={saleSearch}
@@ -561,6 +564,7 @@ export function DeliveryNotesList({
                         size="sm"
                         onClick={() => toggleSale(sale._id)}
                       >
+                        <X aria-hidden="true" className="size-4" />
                         Remove
                       </Button>
                     </div>
@@ -575,8 +579,8 @@ export function DeliveryNotesList({
               </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer name
                 <Input
                   value={formState.customerName}
@@ -588,7 +592,7 @@ export function DeliveryNotesList({
                   }
                 />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer location
                 <Input
                   value={formState.customerLocation}
@@ -601,8 +605,8 @@ export function DeliveryNotesList({
                 />
               </label>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Delivery location
                 <Input
                   value={formState.deliveryLocation}
@@ -614,7 +618,7 @@ export function DeliveryNotesList({
                   }
                 />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Date of delivery
                 <Input
                   type="date"
@@ -628,8 +632,8 @@ export function DeliveryNotesList({
                 />
               </label>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Delivered by
                 <Input
                   value={formState.deliveredByName}
@@ -641,7 +645,7 @@ export function DeliveryNotesList({
                   }
                 />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Tel
                 <Input
                   value={formState.deliveredByPhone}
@@ -654,7 +658,7 @@ export function DeliveryNotesList({
                 />
               </label>
             </div>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>

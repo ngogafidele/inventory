@@ -16,18 +16,18 @@ export function ProductForm() {
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-2 text-sm">
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
           Name
           <input className="rounded-md border border-border px-3 py-2" />
         </label>
-        <label className="flex flex-col gap-2 text-sm">
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
           Quantity
           <input
             type="number"
             className="rounded-md border border-border px-3 py-2"
           />
         </label>
-        <label className="flex flex-col gap-2 text-sm">
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
           Price
           <input
             type="number"

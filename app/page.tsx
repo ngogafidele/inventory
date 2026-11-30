@@ -53,7 +53,7 @@ export default function Home() {
   }
 
   return (
-    <div className="brand-auth-surface min-h-screen">
+    <div className="brand-auth-surface min-h-dvh">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -71,10 +71,10 @@ export default function Home() {
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(247,249,252,0.54)_0%,rgba(247,249,252,0.34)_48%,rgba(247,249,252,0.22)_100%)]" />
         <div className="absolute inset-0 bg-[linear-gradient(135deg,color-mix(in_srgb,var(--brand-navy)_6%,transparent),transparent_50%,color-mix(in_srgb,var(--brand-orange)_4%,transparent))]" />
       </div>
-      <main className="mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:px-10">
+      <main className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:px-10">
         <section className="order-2 space-y-8 lg:order-1">
           <div className="flex items-center gap-4">
-            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/80 bg-white shadow-sm">
+            <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-white shadow-xs sm:size-20">
               <Image
                 src="/images/logo.png"
                 alt="B Ikaze Hardware logo"
@@ -85,10 +85,10 @@ export default function Home() {
               />
             </div>
             <div>
-              <p className="text-sm font-semibold uppercase text-[var(--brand-orange-text)]">
+              <p className="text-sm font-semibold tracking-wide uppercase text-[var(--brand-orange-text)]">
                 B Ikaze Hardware
               </p>
-              <h1 className="text-3xl font-semibold text-[var(--brand-navy)] sm:text-4xl">
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight text-balance text-[var(--brand-navy)] sm:text-4xl">
                 Inventory control for every counter.
               </h1>
             </div>
@@ -102,16 +102,21 @@ export default function Home() {
             ].map((item) => (
               <div
                 key={item}
-                className="rounded-lg border border-border/80 bg-white/70 p-4 text-sm font-medium text-[var(--brand-navy)] shadow-sm"
+                className="rounded-lg border border-border bg-white/85 p-4 text-sm font-medium text-[var(--brand-navy)] shadow-xs"
               >
-                <PackageCheck className="mb-3 size-5 text-[var(--brand-orange-text)]" />
+                <span
+                  aria-hidden="true"
+                  className="mb-3 flex size-8 items-center justify-center rounded-md bg-[var(--brand-orange)]/12 text-[var(--brand-orange-text)]"
+                >
+                  <PackageCheck className="size-4" />
+                </span>
                 {item}
               </div>
             ))}
           </div>
         </section>
 
-        <section className="order-1 rounded-xl border border-border/80 bg-card p-5 shadow-xl sm:p-7 lg:order-2">
+        <section className="order-1 rounded-lg border border-border bg-card p-6 shadow-xl sm:p-8 lg:order-2">
           <div className="mb-6">
             <div className="mb-3 flex size-10 items-center justify-center rounded-lg bg-[var(--brand-navy)] text-white">
               <KeyRound className="size-5" />
@@ -131,7 +136,10 @@ export default function Home() {
           </Suspense>
 
           {message ? (
-            <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div
+              role="alert"
+              className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+            >
               {message}
             </div>
           ) : null}
@@ -173,7 +181,7 @@ export default function Home() {
                 />
                 <button
                   type="button"
-                  className="absolute right-3 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                  className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >

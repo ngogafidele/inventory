@@ -466,12 +466,12 @@ export function InvoicesManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Billing
           </p>
-          <h2 className="text-2xl font-semibold">Invoices</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Invoices</h2>
         </div>
         {canManageInvoices ? (
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -486,8 +486,8 @@ export function InvoicesManager({
                   {activeInvoiceId ? "Edit invoice" : "Create invoice"}
                 </DialogTitle>
               </DialogHeader>
-              <div className="grid gap-3">
-                <label className="grid gap-1 text-sm">
+              <div className="grid gap-4">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Sale
                   <Select
                     value={formState.saleId}
@@ -508,7 +508,7 @@ export function InvoicesManager({
                     </SelectContent>
                   </Select>
                 </label>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Customer Name
                   <Input
                     value={formState.customerName}
@@ -520,7 +520,7 @@ export function InvoicesManager({
                     }
                   />
                 </label>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Customer Email
                   <Input
                     type="email"
@@ -533,9 +533,10 @@ export function InvoicesManager({
                     }
                   />
                 </label>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Customer Phone
                   <Input
+                    inputMode="tel"
                     value={formState.customerPhone}
                     onChange={(event) =>
                       setFormState((prev) => ({
@@ -545,8 +546,8 @@ export function InvoicesManager({
                     }
                   />
                 </label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-sm">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
                     Status
                     <Select
                       value={formState.status}
@@ -566,7 +567,7 @@ export function InvoicesManager({
                       </SelectContent>
                     </Select>
                   </label>
-                  <label className="grid gap-1 text-sm">
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
                     Due Date
                     <Input
                       type="date"
@@ -581,7 +582,7 @@ export function InvoicesManager({
                   </label>
                 </div>
                 {error ? (
-                  <p className="text-sm text-destructive">{error}</p>
+                  <p role="alert" className="text-sm text-destructive">{error}</p>
                 ) : null}
               </div>
               <DialogFooter>
@@ -601,7 +602,7 @@ export function InvoicesManager({
         ) : null}
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
       <Table>
         <TableHeader>
@@ -633,7 +634,7 @@ export function InvoicesManager({
                 key={invoice._id}
                 className={
                   invoiceIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
+                    ? "bg-muted/30"
                     : undefined
                 }
               >

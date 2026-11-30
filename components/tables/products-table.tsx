@@ -24,7 +24,7 @@ export function ProductsTable({ rows }: { rows: ProductsTableRow[] }) {
           <TableRow
             key={row.id}
             className={
-              rowIndex % 2 === 1 ? "bg-muted/60 hover:bg-muted/70" : undefined
+              rowIndex % 2 === 1 ? "bg-muted/30" : undefined
             }
           >
             <TableCell>{row.name}</TableCell>

@@ -4,13 +4,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 export default function Loading() {
   return (
-    <div className="brand-auth-surface min-h-screen">
+    <div className="brand-auth-surface min-h-dvh">
       <main
         role="status"
         aria-label="Loading password reset"
-        className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-4 py-8 sm:px-6"
+        className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-4 py-8 sm:px-6"
       >
-        <div className="space-y-4 rounded-xl border border-border/80 bg-card p-5 shadow-xl sm:p-7">
+        <div className="space-y-4 rounded-lg border border-border bg-card p-5 shadow-xl sm:p-7">
           <Skeleton className="size-10 rounded-lg" />
           <Skeleton className="h-8 w-56" />
           <Skeleton className="h-4 w-full max-w-sm" />

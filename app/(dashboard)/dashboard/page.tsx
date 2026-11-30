@@ -10,11 +10,11 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-6">
       {session.isAdmin ? <IdleGuard /> : null}
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           Store Overview
         </p>
-        <h2 className="text-2xl font-semibold">Dashboard</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Dashboard</h2>
       </div>
       <DashboardStats store={store} isAdmin={session.isAdmin} />
     </div>

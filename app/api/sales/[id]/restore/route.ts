@@ -9,6 +9,8 @@ import { resolveStoreFromRequest } from "@/lib/auth/session"
 import { verifyActionPassword } from "@/lib/auth/step-up"
 import { syncLowStockAlert } from "@/lib/db/alerts"
 import { lineBaseQuantity } from "@/lib/utils/units"
+import { stockLinesOf } from "@/lib/db/sale-items"
+import { setSalePayablesDeleted } from "@/lib/db/supplier-payables"
 
 type SaleItemForRestore = {
   productId: { toString(): string }
@@ -85,8 +87,9 @@ export async function POST(
       )
     }
 
+    // Sourced lines never came from stock, so restoring takes nothing for them.
     const requiredQuantities = getRequiredQuantities(
-      sale.items as SaleItemForRestore[]
+      stockLinesOf(sale.items as SaleItemForRestore[])
     )
     const productIds = Array.from(requiredQuantities.keys())
     const products = await Product.find({
@@ -155,6 +158,11 @@ export async function POST(
           { saleId: sale._id, store, deletedAt: { $ne: null } },
           { $set: { deletedAt: null, deletedBy: null } },
           { session: dbSession }
+        )
+        // Debts to shops for sourced lines come back with the sale.
+        await setSalePayablesDeleted(
+          { store, saleId: sale._id, deletedAt: null, deletedBy: null },
+          dbSession
         )
       })
     } finally {

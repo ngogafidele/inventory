@@ -16,14 +16,15 @@ export function DataTable<T extends Record<string, unknown>>({
   data: T[]
 }) {
   return (
-    <div className="w-full overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="border-b">
+    <div className="w-full overflow-x-auto rounded-lg border border-border bg-card">
+      <table className="w-full text-sm tabular-nums">
+        <thead className="border-b border-border bg-muted/60">
           <tr>
             {columns.map((column) => (
               <th
                 key={column.header}
-                className="px-3 py-2 text-left font-medium text-foreground"
+                scope="col"
+                className="h-9 px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground"
               >
                 {column.header}
               </th>
@@ -34,8 +35,8 @@ export function DataTable<T extends Record<string, unknown>>({
           {data.map((row, rowIndex) => (
             <tr
               key={rowIndex}
-              className={`border-b last:border-0 ${
-                rowIndex % 2 === 1 ? "bg-muted/60 hover:bg-muted/70" : ""
+              className={`border-b border-border transition-colors last:border-0 hover:bg-accent/50 ${
+                rowIndex % 2 === 1 ? "bg-muted/30" : ""
               }`}
             >
               {columns.map((column) => (

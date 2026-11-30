@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { PasswordConfirmDialog } from "@/components/auth/password-confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { FieldError, RequiredMark } from "@/components/ui/field-error"
 import {
   Select,
   SelectContent,
@@ -83,6 +84,13 @@ export function ExpensesManager({
   const [formState, setFormState] = useState<FormState>(emptyForm)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [errorField, setErrorField] = useState<string | null>(null)
+  // Client-side validation errors are shown under the field they belong to.
+  const fieldError = (field: string) => (errorField === field ? error : null)
+  const showFieldError = (field: string, message: string) => {
+    setErrorField(field)
+    setError(message)
+  }
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
@@ -102,18 +110,22 @@ export function ExpensesManager({
     return filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0)
   }, [filteredExpenses])
 
+  // Read the clock once per mount; calling Date.now() during render is impure.
+  const [now] = useState(() => Date.now())
+
   const recentCount = useMemo(() => {
-    const cutoff = Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000
+    const cutoff = now - RECENT_DAYS * 24 * 60 * 60 * 1000
     return filteredExpenses.filter((expense) => {
       if (!expense.date) return false
       return new Date(expense.date).getTime() >= cutoff
     }).length
-  }, [filteredExpenses])
+  }, [filteredExpenses, now])
 
   const resetForm = () => {
     setFormState(emptyForm)
     setActiveExpenseId(null)
     setError(null)
+    setErrorField(null)
   }
 
   const openCreate = () => {
@@ -132,31 +144,34 @@ export function ExpensesManager({
     })
     setActiveExpenseId(expense._id)
     setError(null)
+    setErrorField(null)
     setDialogOpen(true)
   }
 
   const submitForm = async () => {
+    setErrorField(null)
     const description = formState.description.trim()
     const category = formState.category.trim()
     const amount = Number(formState.amount)
 
     if (!description) {
-      setError("Description is required.")
+      showFieldError("description", "Description is required.")
       return
     }
 
     if (!Number.isFinite(amount) || amount < 0) {
-      setError("Amount must be 0 or greater.")
+      showFieldError("amount", "Amount must be 0 or greater.")
       return
     }
 
     if (!formState.date) {
-      setError("Select a date for the expense.")
+      showFieldError("date", "Select a date for the expense.")
       return
     }
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
 
     const payload = {
       description,
@@ -221,6 +236,7 @@ export function ExpensesManager({
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
     setDeleteError(null)
 
     try {
@@ -251,21 +267,22 @@ export function ExpensesManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Operations
           </p>
-          <h2 className="text-2xl font-semibold">Expenses</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Expenses</h2>
           <p className="text-sm text-muted-foreground">
             Track operational expenses by category and payment method.
           </p>
         </div>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <div className="relative w-full sm:w-56">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-9"
+              aria-label="Search expenses"
               placeholder="Search expenses"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -284,10 +301,16 @@ export function ExpensesManager({
                   {activeExpenseId ? "Edit expense" : "Add expense"}
                 </DialogTitle>
               </DialogHeader>
-              <div className="grid gap-3">
-                <label className="grid gap-1 text-sm">
-                  Description
+              <div className="grid gap-4">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                  <span>
+                    Description
+                    <RequiredMark />
+                  </span>
                   <Input
+                    aria-invalid={fieldError("description") ? true : undefined}
+                    aria-describedby={fieldError("description") ? "expense-description-error" : undefined}
+                    aria-required="true"
                     value={formState.description}
                     onChange={(event) =>
                       setFormState((prev) => ({
@@ -296,8 +319,9 @@ export function ExpensesManager({
                       }))
                     }
                   />
+                  <FieldError id="expense-description-error" message={fieldError("description")} />
                 </label>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Category (optional)
                   <Input
                     value={formState.category}
@@ -309,10 +333,16 @@ export function ExpensesManager({
                     }
                   />
                 </label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-sm">
-                    Amount
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Amount
+                      <RequiredMark />
+                    </span>
                     <Input
+                      aria-invalid={fieldError("amount") ? true : undefined}
+                      aria-describedby={fieldError("amount") ? "expense-amount-error" : undefined}
+                      aria-required="true"
                       type="number"
                       min={0}
                       step="0.01"
@@ -324,10 +354,17 @@ export function ExpensesManager({
                         }))
                       }
                     />
+                    <FieldError id="expense-amount-error" message={fieldError("amount")} />
                   </label>
-                  <label className="grid gap-1 text-sm">
-                    Date
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Date
+                      <RequiredMark />
+                    </span>
                     <Input
+                      aria-invalid={fieldError("date") ? true : undefined}
+                      aria-describedby={fieldError("date") ? "expense-date-error" : undefined}
+                      aria-required="true"
                       type="date"
                       value={formState.date}
                       onChange={(event) =>
@@ -337,9 +374,10 @@ export function ExpensesManager({
                         }))
                       }
                     />
+                    <FieldError id="expense-date-error" message={fieldError("date")} />
                   </label>
                 </div>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Payment Method
                   <Select
                     value={formState.paymentMethod}
@@ -362,7 +400,7 @@ export function ExpensesManager({
                     </SelectContent>
                   </Select>
                 </label>
-                <label className="grid gap-1 text-sm">
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
                   Notes (optional)
                   <textarea
                     value={formState.notes}
@@ -372,10 +410,10 @@ export function ExpensesManager({
                         notes: event.target.value,
                       }))
                     }
-                    className="min-h-20 rounded-md border border-border px-3 py-2"
+                    className="min-h-20 w-full rounded-md border border-input bg-card px-3 py-2 text-base font-normal text-foreground shadow-xs transition-[color,border-color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm"
                   />
                 </label>
-                {error ? <p className="text-sm text-destructive">{error}</p> : null}
+                {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
               </div>
               <DialogFooter>
                 <Button
@@ -400,87 +438,93 @@ export function ExpensesManager({
         <StatsCard label={`Last ${RECENT_DAYS} Days`} value={recentCount} />
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Date</TableHead>
-            <TableHead>Description</TableHead>
-            <TableHead>Category</TableHead>
-            <TableHead>Payment Method</TableHead>
-            <TableHead>Amount</TableHead>
-            <TableHead>Recorded By</TableHead>
-            <TableHead>Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {filteredExpenses.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={7} className="text-muted-foreground">
-                No expenses recorded yet.
-              </TableCell>
+              <TableHead>Date</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead>Payment Method</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead>Recorded By</TableHead>
+              <TableHead>Actions</TableHead>
             </TableRow>
-          ) : (
-            filteredExpenses.map((expense, expenseIndex) => (
-              <TableRow
-                key={expense._id}
-                className={
-                  expenseIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
-                    : undefined
-                }
-              >
-                <TableCell>
-                  {expense.dateLabel ??
-                    (expense.date
-                      ? formatInKigali(expense.date, {
-                          year: "numeric",
-                          month: "short",
-                          day: "2-digit",
-                        })
-                      : "-")}
-                </TableCell>
-                <TableCell className="whitespace-normal wrap-break-word">
-                  {expense.description}
-                </TableCell>
-                <TableCell>{expense.category}</TableCell>
-                <TableCell>
-                  {PAYMENT_METHODS.find(
-                    (method) => method.value === expense.paymentMethod
-                  )?.label ?? expense.paymentMethod}
-                </TableCell>
-                <TableCell>{formatCurrency(expense.amount)}</TableCell>
-                <TableCell>{expense.createdByName ?? "-"}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openEdit(expense)}
-                    >
-                      <Pencil className="size-4" />
-                      Edit
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setDeleteError(null)
-                        setDeleteTarget(expense._id)
-                      }}
-                      disabled={submitting}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </Button>
-                  </div>
+          </TableHeader>
+          <TableBody>
+            {filteredExpenses.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                  No expenses recorded yet.
                 </TableCell>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            ) : (
+              filteredExpenses.map((expense, expenseIndex) => (
+                <TableRow
+                  key={expense._id}
+                  className={
+                    expenseIndex % 2 === 1
+                      ? "bg-muted/30"
+                      : undefined
+                  }
+                >
+                  <TableCell>
+                    {expense.dateLabel ??
+                      (expense.date
+                        ? formatInKigali(expense.date, {
+                            year: "numeric",
+                            month: "short",
+                            day: "2-digit",
+                          })
+                        : "-")}
+                  </TableCell>
+                  <TableCell className="whitespace-normal wrap-break-word">
+                    {expense.description}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{expense.category}</TableCell>
+                  <TableCell>
+                    {PAYMENT_METHODS.find(
+                      (method) => method.value === expense.paymentMethod
+                    )?.label ?? expense.paymentMethod}
+                  </TableCell>
+                  <TableCell className="text-right font-medium">
+                    {formatCurrency(expense.amount)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {expense.createdByName ?? "-"}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEdit(expense)}
+                      >
+                        <Pencil className="size-4" />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null)
+                          setDeleteTarget(expense._id)
+                        }}
+                        disabled={submitting}
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
       <PasswordConfirmDialog
         open={deleteTarget !== null}

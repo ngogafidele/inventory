@@ -4,7 +4,18 @@
 import { useMemo, useState } from "react"
 import { formatCurrency } from "@/lib/utils/format"
 import { formatKigaliDateInput } from "@/lib/utils/time"
-import { Activity, FileText, PackagePlus } from "lucide-react"
+import {
+  Activity,
+  CircleX,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  PackagePlus,
+  PackageSearch,
+  Plus,
+  TriangleAlert,
+  X,
+} from "lucide-react"
 import type { ProductRequestClient } from "@/lib/db/product-requests"
 import { productEditSnapshot } from "@/lib/product-edit"
 import { Button } from "@/components/ui/button"
@@ -22,6 +33,7 @@ import {
 } from "@/components/ui/dialog"
 import { PasswordConfirmDialog } from "@/components/auth/password-confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { FieldError, RequiredMark } from "@/components/ui/field-error"
 import {
   Select,
   SelectContent,
@@ -216,6 +228,13 @@ export function ProductsManager({
   const [error, setError] = useState<string | null>(
     initialReviewRequestId && !initialReview ? "This request is no longer pending or is not available in this branch." : null
   )
+  const [errorField, setErrorField] = useState<string | null>(null)
+  // Client-side validation errors are shown under the field they belong to.
+  const fieldError = (field: string) => (errorField === field ? error : null)
+  const showFieldError = (field: string, message: string) => {
+    setErrorField(field)
+    setError(message)
+  }
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [search, setSearch] = useState("")
@@ -340,6 +359,7 @@ export function ProductsManager({
     setActiveProductId(null)
     setReviewRequestId(null)
     setError(null)
+    setErrorField(null)
   }
 
   const setPackUnitRow = (
@@ -400,6 +420,7 @@ export function ProductsManager({
     })
     setActiveProductId(product._id)
     setError(null)
+    setErrorField(null)
     setDialogOpen(true)
   }
 
@@ -410,6 +431,7 @@ export function ProductsManager({
     setActiveProductId(request.kind === "edit" ? request.productId ?? null : null)
     setReviewRequestId(request._id)
     setError(null)
+    setErrorField(null)
     setDialogOpen(true)
   }
 
@@ -455,6 +477,7 @@ export function ProductsManager({
     if (!window.confirm(`Withdraw the request for "${request.name}"?`)) return
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
 
     try {
       const response = await fetch(`/api/product-requests/${request._id}`, {
@@ -496,35 +519,44 @@ export function ProductsManager({
       unitCost: String(roundMoney((product.costPrice ?? 0) * costUnit.factor)),
     })
     setError(null)
+    setErrorField(null)
     setReceiveDialogOpen(true)
   }
 
   const submitReceive = async () => {
     if (!receiveProduct) return
+    setErrorField(null)
 
     const supplierName = receiveForm.supplierName.trim()
     const supplierPhone = receiveForm.supplierPhone.trim()
     const quantity = Number(receiveForm.quantity)
     const unitCost = Number(receiveForm.unitCost)
 
-    if (!supplierName || !supplierPhone || !receiveForm.receivedAt) {
-      setError("Supplier name, phone, and received date are required.")
+    if (!supplierName) {
+      showFieldError("receiveSupplierName", "Supplier name is required.")
+      return
+    }
+    if (!supplierPhone) {
+      showFieldError("receiveSupplierPhone", "Supplier phone is required.")
+      return
+    }
+    if (!receiveForm.receivedAt) {
+      showFieldError("receiveReceivedAt", "Received date is required.")
       return
     }
 
     const unit = findUnitOption(receiveProduct, receiveForm.unit)
-    if (
-      !unit ||
-      !Number.isFinite(quantity) ||
-      quantity <= 0 ||
-      Number.isNaN(unitCost) ||
-      unitCost < 0
-    ) {
-      setError("Quantity must be more than 0 and cost must be 0 or more.")
+    if (!unit || !Number.isFinite(quantity) || quantity <= 0) {
+      showFieldError("receiveQuantity", "Quantity must be more than 0.")
+      return
+    }
+    if (Number.isNaN(unitCost) || unitCost < 0) {
+      showFieldError("receiveUnitCost", "Cost must be 0 or more.")
       return
     }
     if (toBaseQuantity(quantity, unit.factor) === null) {
-      setError(
+      showFieldError(
+        "receiveQuantity",
         `${quantity} ${unit.name} is not a whole number of ${receiveProduct.unit}.`
       )
       return
@@ -532,6 +564,7 @@ export function ProductsManager({
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
 
     try {
       const response = await fetch(
@@ -588,13 +621,23 @@ export function ProductsManager({
     const supplierName = formState.supplierName?.trim() ?? ""
     const supplierPhone = formState.supplierPhone?.trim() ?? ""
 
-    if (!trimmedName || !trimmedUnit) {
-      setError("Please fill all required fields.")
+    setErrorField(null)
+
+    if (!trimmedName) {
+      showFieldError("name", "Name is required.")
+      return
+    }
+
+    if (!trimmedUnit) {
+      showFieldError("unit", "Base unit is required.")
       return
     }
 
     if (!activeProductId && Boolean(supplierName) !== Boolean(supplierPhone)) {
-      setError("Supplier name and phone must be provided together.")
+      showFieldError(
+        supplierName ? "supplierPhone" : "supplierName",
+        "Supplier name and phone must be provided together."
+      )
       return
     }
 
@@ -671,6 +714,7 @@ export function ProductsManager({
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
 
     const payload = {
       name: trimmedName,
@@ -771,6 +815,7 @@ export function ProductsManager({
 
     setSubmitting(true)
     setError(null)
+    setErrorField(null)
     setDeleteError(null)
 
     try {
@@ -801,6 +846,7 @@ export function ProductsManager({
   const produceCatalogPdf = async () => {
     setCatalogDownloading(true)
     setError(null)
+    setErrorField(null)
 
     try {
       const response = await fetch("/api/products/catalog/pdf")
@@ -832,15 +878,16 @@ export function ProductsManager({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Catalog
           </p>
-          <h2 className="text-2xl font-semibold">Products</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Products</h2>
         </div>
         <div className="flex flex-wrap gap-2">
           <Input
+            aria-label="Search products"
             placeholder="Search products"
             value={search}
             onChange={(event) => {
@@ -865,7 +912,7 @@ export function ProductsManager({
                 </Button>
               </DialogTrigger>
               {/* Wide enough for quantity + unit pickers and the package-units table. */}
-              <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+              <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
                 <DialogHeader>
                   <DialogTitle>
                     {editRequestMode
@@ -879,18 +926,18 @@ export function ProductsManager({
                           : "Request new product"}
                   </DialogTitle>
                 </DialogHeader>
-                <div className="grid gap-3">
+                <div className="grid gap-4">
                   {!isAdmin ? (
                     <p className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
                       {activeProductId ? "Your changes take effect only after admin approval. The current product remains available." : "An admin will confirm this product before it can be sold."}
                     </p>
                   ) : reviewRequestId ? (
-                    <p className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                    <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                       {editRequestMode ? "Compare the values below. You can change the proposed details in the form before approving. Stock quantity is unchanged." : "Correct anything that needs it, then approve to add the product to the catalog."}
                     </p>
                   ) : null}
                   {reviewingRequest?.kind === "edit" ? (
-                    <div className="overflow-x-auto rounded-lg border border-border/80 bg-muted/40 p-3">
+                    <div className="overflow-x-auto rounded-lg border border-border bg-muted/40 p-3">
                       <Table>
                         <TableHeader><TableRow><TableHead>Detail</TableHead><TableHead>Current</TableHead><TableHead>Requested</TableHead></TableRow></TableHeader>
                         <TableBody>
@@ -906,9 +953,15 @@ export function ProductsManager({
                       </Table>
                     </div>
                   ) : null}
-                  <label className="grid gap-1 text-sm">
-                    Name
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Name
+                      <RequiredMark />
+                    </span>
                     <Input
+                      aria-invalid={fieldError("name") ? true : undefined}
+                      aria-describedby={fieldError("name") ? "product-name-error" : undefined}
+                      aria-required="true"
                       value={formState.name}
                       onChange={(event) =>
                         setFormState((prev) => ({
@@ -917,10 +970,17 @@ export function ProductsManager({
                         }))
                       }
                     />
+                    <FieldError id="product-name-error" message={fieldError("name")} />
                   </label>
-                  <label className="grid gap-1 text-sm">
-                    Base unit (smallest unit sold)
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Base unit (smallest unit sold)
+                      <RequiredMark />
+                    </span>
                     <Input
+                      aria-invalid={fieldError("unit") ? true : undefined}
+                      aria-describedby={fieldError("unit") ? "product-unit-error" : undefined}
+                      aria-required="true"
                       placeholder="pcs, bottle, g"
                       list="product-unit-suggestions"
                       value={formState.unit}
@@ -931,6 +991,7 @@ export function ProductsManager({
                         }))
                       }
                     />
+                    <FieldError id="product-unit-error" message={fieldError("unit")} />
                   </label>
                   <datalist id="product-unit-suggestions">
                     {COMMON_UNITS.map((unit) => (
@@ -939,7 +1000,7 @@ export function ProductsManager({
                   </datalist>
                   {/* Package units are offered only where the store sells in them. */}
                   {packUnitsEnabled ? (
-                    <div className="grid gap-2 rounded-lg border border-border/80 bg-muted/40 p-3">
+                    <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <p className="text-sm font-medium">Package units</p>
@@ -964,6 +1025,7 @@ export function ProductsManager({
                             }))
                           }
                         >
+                          <Plus aria-hidden="true" className="size-4" />
                           Add unit
                         </Button>
                       </div>
@@ -972,7 +1034,7 @@ export function ProductsManager({
                           key={rowIndex}
                           className="grid grid-cols-[1fr_1fr_auto] items-end gap-2"
                         >
-                          <label className="grid gap-1 text-xs">
+                          <label className="grid gap-1 text-xs font-medium text-foreground">
                             Unit
                             <Input
                               placeholder="crate"
@@ -983,7 +1045,7 @@ export function ProductsManager({
                               }
                             />
                           </label>
-                          <label className="grid gap-1 text-xs">
+                          <label className="grid gap-1 text-xs font-medium text-foreground">
                             {formState.unit.trim() || "Base units"} in it
                             <Input
                               type="number"
@@ -1009,14 +1071,15 @@ export function ProductsManager({
                               }))
                             }
                           >
+                            <X aria-hidden="true" className="size-4" />
                             Remove
                           </Button>
                         </div>
                       ))}
                     </div>
                   ) : null}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {!editRequestMode ? <label className="grid gap-1 text-sm">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {!editRequestMode ? <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       {activeProductId ? "Quantity" : "Opening stock"} (
                       {formStockUnit.name})
                       <div className="flex gap-2 [&>input]:min-w-24 [&>input]:flex-1">
@@ -1087,7 +1150,7 @@ export function ProductsManager({
                         </span>
                       ) : null}
                     </label> : null}
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Low Stock Threshold ({formThresholdUnit.name}, optional)
                       <div className="flex gap-2 [&>input]:min-w-24 [&>input]:flex-1">
                         <Input
@@ -1159,8 +1222,8 @@ export function ProductsManager({
                       ) : null}
                     </label>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid gap-1 text-sm">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Cost Price (per {formCostUnit.name})
                       <Input
                         type="number"
@@ -1177,7 +1240,7 @@ export function ProductsManager({
                       />
                     </label>
                     {formCostUnitOptions.length > 1 ? (
-                      <label className="grid gap-1 text-sm">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Cost entered per
                         <Select
                           value={formCostUnit.name}
@@ -1224,7 +1287,7 @@ export function ProductsManager({
                   {formCostUnit.factor > 1 ? (
                     // Calculated from the package cost as it is typed; the
                     // value saved is this per-base-unit cost.
-                    <div className="grid gap-1 rounded-lg border border-border/80 bg-muted/40 px-3 py-2 text-sm">
+                    <div className="grid gap-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-muted-foreground">
                           Cost per {formBaseUnit} (calculated)
@@ -1256,10 +1319,12 @@ export function ProductsManager({
                     </div>
                   ) : null}
                   {!activeProductId ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="grid gap-1 text-sm">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Supplier name
                         <Input
+                          aria-invalid={fieldError("supplierName") ? true : undefined}
+                          aria-describedby={fieldError("supplierName") ? "product-supplier-name-error" : undefined}
                           value={formState.supplierName}
                           onChange={(event) =>
                             setFormState((prev) => ({
@@ -1268,10 +1333,14 @@ export function ProductsManager({
                             }))
                           }
                         />
+                        <FieldError id="product-supplier-name-error" message={fieldError("supplierName")} />
                       </label>
-                      <label className="grid gap-1 text-sm">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Supplier phone
                         <Input
+                          aria-invalid={fieldError("supplierPhone") ? true : undefined}
+                          aria-describedby={fieldError("supplierPhone") ? "product-supplier-phone-error" : undefined}
+                          inputMode="tel"
                           value={formState.supplierPhone}
                           onChange={(event) =>
                             setFormState((prev) => ({
@@ -1280,11 +1349,12 @@ export function ProductsManager({
                             }))
                           }
                         />
+                        <FieldError id="product-supplier-phone-error" message={fieldError("supplierPhone")} />
                       </label>
                     </div>
                   ) : null}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="grid gap-1 text-sm">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Selling Price (per {formState.unit.trim() || "base unit"})
                       <Input
                         type="number"
@@ -1300,7 +1370,7 @@ export function ProductsManager({
                         }
                       />
                       {showPriceWarning ? (
-                        <span className="text-xs text-warning">
+                        <span className="text-xs font-normal text-warning">
                           Warning: selling price is below cost price.
                         </span>
                       ) : null}
@@ -1332,7 +1402,7 @@ export function ProductsManager({
                             }
                           />
                           {belowCost ? (
-                            <span className="text-xs text-warning">
+                            <span className="text-xs font-normal text-warning">
                               Warning: selling price is below cost price.
                             </span>
                           ) : null}
@@ -1340,8 +1410,8 @@ export function ProductsManager({
                       )
                     })}
                   </div>
-                  {error ? (
-                    <p className="text-sm text-destructive">{error}</p>
+                  {error && !errorField ? (
+                    <p role="alert" className="text-sm text-destructive">{error}</p>
                   ) : null}
                 </div>
                 <DialogFooter>
@@ -1386,11 +1456,12 @@ export function ProductsManager({
             </Dialog>
         </div>
       </div>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {requests.length > 0 ? (
-        <section className="space-y-2 rounded-2xl border border-warning/30 bg-warning/5 p-4">
-          <div>
-            <h3 className="text-sm font-semibold">
+        <section className="space-y-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <div className="space-y-0.5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <ClipboardCheck aria-hidden="true" className="size-4 text-warning" />
               {isAdmin
                 ? `Awaiting approval (${requests.length})`
                 : "Your product requests"}
@@ -1401,102 +1472,106 @@ export function ProductsManager({
                 : "New products and edits take effect after admin approval."}
             </p>
           </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Opening Stock</TableHead>
-                <TableHead>Cost Price</TableHead>
-                <TableHead>Selling Price</TableHead>
-                <TableHead>{isAdmin ? "Submitted By" : "Status"}</TableHead>
-                <TableHead>Submitted</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {requests.map((request) => {
-                const costUnit = getCostUnit(request)
-                return (
-                  <TableRow key={request._id}>
-                    <TableCell>{request.name}<span className="block text-xs text-muted-foreground">{request.kind === "edit" ? "Product edit" : "New product"}</span></TableCell>
-                    <TableCell>{request.kind === "edit" ? "Unchanged" : formatStock(request.quantity, request)}</TableCell>
-                    <TableCell>
-                      {formatCurrency(request.costPrice * costUnit.factor)}
-                      {request.packUnits.length > 0 ? (
-                        <span className="text-xs text-muted-foreground">
-                          {" "}
-                          / {costUnit.name}
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      {formatCurrency(request.price)}
-                      <span className="text-xs text-muted-foreground">
-                        {" "}
-                        / {request.unit}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {isAdmin ? (
-                        request.submittedByName
-                      ) : request.status === "rejected" ? (
-                        <div className="grid gap-0.5">
-                          <span className="w-fit rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
-                            Rejected
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Opening Stock</TableHead>
+                  <TableHead>Cost Price</TableHead>
+                  <TableHead>Selling Price</TableHead>
+                  <TableHead>{isAdmin ? "Submitted By" : "Status"}</TableHead>
+                  <TableHead>Submitted</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {requests.map((request) => {
+                  const costUnit = getCostUnit(request)
+                  return (
+                    <TableRow key={request._id}>
+                      <TableCell className="font-medium">{request.name}<span className="block text-xs font-normal text-muted-foreground">{request.kind === "edit" ? "Product edit" : "New product"}</span></TableCell>
+                      <TableCell>{request.kind === "edit" ? "Unchanged" : formatStock(request.quantity, request)}</TableCell>
+                      <TableCell>
+                        {formatCurrency(request.costPrice * costUnit.factor)}
+                        {request.packUnits.length > 0 ? (
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {" "}
+                            / {costUnit.name}
                           </span>
-                          {request.rejectionReason ? (
-                            <span className="text-xs text-muted-foreground">
-                              {request.rejectionReason}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span className="rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-                          Pending
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        {formatCurrency(request.price)}
+                        <span className="text-xs font-normal text-muted-foreground">
+                          {" "}
+                          / {request.unit}
                         </span>
-                      )}
-                    </TableCell>
-                    <TableCell>{request.createdAtLabel}</TableCell>
-                    <TableCell className="text-right">
-                      {isAdmin ? (
-                        <div className="flex flex-wrap justify-end gap-2">
+                      </TableCell>
+                      <TableCell>
+                        {isAdmin ? (
+                          request.submittedByName
+                        ) : request.status === "rejected" ? (
+                          <div className="grid gap-0.5">
+                            <span className="inline-flex w-fit items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive ring-1 ring-destructive/20 ring-inset">
+                              <CircleX aria-hidden="true" className="size-3.5" />
+                              Rejected
+                            </span>
+                            {request.rejectionReason ? (
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {request.rejectionReason}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning ring-1 ring-warning/20 ring-inset">
+                            <Clock aria-hidden="true" className="size-3.5" />
+                            Pending
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>{request.createdAtLabel}</TableCell>
+                      <TableCell className="text-right">
+                        {isAdmin ? (
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openReview(request)}
+                              disabled={submitting}
+                            >
+                              Review
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => {
+                                setRequestError(null)
+                                setRejectReason("")
+                                setRejectTarget(request)
+                              }}
+                              disabled={submitting}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : request.status === "pending" ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => openReview(request)}
+                            onClick={() => withdrawRequest(request)}
                             disabled={submitting}
                           >
-                            Review
+                            Withdraw
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => {
-                              setRequestError(null)
-                              setRejectReason("")
-                              setRejectTarget(request)
-                            }}
-                            disabled={submitting}
-                          >
-                            Reject
-                          </Button>
-                        </div>
-                      ) : request.status === "pending" ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => withdrawRequest(request)}
-                          disabled={submitting}
-                        >
-                          Withdraw
-                        </Button>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </section>
       ) : null}
       <Dialog
@@ -1512,8 +1587,8 @@ export function ProductsManager({
           <DialogHeader>
             <DialogTitle>Reject {rejectTarget?.name ?? "product"}?</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm">
+          <div className="grid gap-4">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Reason (optional, shown to {rejectTarget?.submittedByName ?? "the submitter"})
               <Input
                 maxLength={300}
@@ -1523,7 +1598,7 @@ export function ProductsManager({
               />
             </label>
             {requestError ? (
-              <p className="text-sm text-destructive">{requestError}</p>
+              <p role="alert" className="text-sm text-destructive">{requestError}</p>
             ) : null}
           </div>
           <DialogFooter>
@@ -1560,10 +1635,16 @@ export function ProductsManager({
               Receive {receiveProduct?.name ?? "product"}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm">
-              Supplier name
+          <div className="grid gap-4">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              <span>
+                Supplier name
+                <RequiredMark />
+              </span>
               <Input
+                aria-invalid={fieldError("receiveSupplierName") ? true : undefined}
+                aria-describedby={fieldError("receiveSupplierName") ? "receive-supplier-name-error" : undefined}
+                aria-required="true"
                 value={receiveForm.supplierName}
                 onChange={(event) =>
                   setReceiveForm((prev) => ({
@@ -1572,10 +1653,18 @@ export function ProductsManager({
                   }))
                 }
               />
+              <FieldError id="receive-supplier-name-error" message={fieldError("receiveSupplierName")} />
             </label>
-            <label className="grid gap-1 text-sm">
-              Supplier phone
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              <span>
+                Supplier phone
+                <RequiredMark />
+              </span>
               <Input
+                aria-invalid={fieldError("receiveSupplierPhone") ? true : undefined}
+                aria-describedby={fieldError("receiveSupplierPhone") ? "receive-supplier-phone-error" : undefined}
+                aria-required="true"
+                inputMode="tel"
                 value={receiveForm.supplierPhone}
                 onChange={(event) =>
                   setReceiveForm((prev) => ({
@@ -1584,9 +1673,10 @@ export function ProductsManager({
                   }))
                 }
               />
+              <FieldError id="receive-supplier-phone-error" message={fieldError("receiveSupplierPhone")} />
             </label>
             {receiveProduct && (receiveProduct.packUnits?.length ?? 0) > 0 ? (
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Received in
                 <Select
                   value={receiveUnit?.name ?? receiveProduct.unit}
@@ -1624,10 +1714,16 @@ export function ProductsManager({
                 </Select>
               </label>
             ) : null}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
-                Quantity ({receiveUnit?.name ?? receiveProduct?.unit ?? "pcs"})
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                <span>
+                  Quantity ({receiveUnit?.name ?? receiveProduct?.unit ?? "pcs"})
+                  <RequiredMark />
+                </span>
                 <Input
+                  aria-invalid={fieldError("receiveQuantity") ? true : undefined}
+                  aria-describedby={fieldError("receiveQuantity") ? "receive-quantity-error" : undefined}
+                  aria-required="true"
                   type="number"
                   min={0}
                   step="any"
@@ -1639,11 +1735,14 @@ export function ProductsManager({
                     }))
                   }
                 />
+                <FieldError id="receive-quantity-error" message={fieldError("receiveQuantity")} />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Cost per {receiveUnit?.name ?? receiveProduct?.unit ?? "unit"}{" "}
                 (supplier price)
                 <Input
+                  aria-invalid={fieldError("receiveUnitCost") ? true : undefined}
+                  aria-describedby={fieldError("receiveUnitCost") ? "receive-unit-cost-error" : undefined}
                   type="number"
                   min={0}
                   step="0.01"
@@ -1656,11 +1755,18 @@ export function ProductsManager({
                     }))
                   }
                 />
+                <FieldError id="receive-unit-cost-error" message={fieldError("receiveUnitCost")} />
               </label>
             </div>
-            <label className="grid gap-1 text-sm">
-              Received date
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
+              <span>
+                Received date
+                <RequiredMark />
+              </span>
               <Input
+                aria-invalid={fieldError("receiveReceivedAt") ? true : undefined}
+                aria-describedby={fieldError("receiveReceivedAt") ? "receive-received-at-error" : undefined}
+                aria-required="true"
                 type="date"
                 value={receiveForm.receivedAt}
                 onChange={(event) =>
@@ -1670,15 +1776,16 @@ export function ProductsManager({
                   }))
                 }
               />
+              <FieldError id="receive-received-at-error" message={fieldError("receiveReceivedAt")} />
             </label>
-            <div className="flex items-center justify-between rounded-lg border border-border/80 bg-muted/40 px-4 py-3 text-sm">
+            <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
               <span className="text-muted-foreground">Supplied goods cost</span>
               <span className="font-semibold text-foreground">
                 {formatCurrency(receiveTotal)}
               </span>
             </div>
             {receiveProduct && (receiveProduct.packUnits?.length ?? 0) > 0 ? (
-              <div className="grid gap-1 rounded-lg border border-border/80 bg-muted/40 px-4 py-3 text-sm">
+              <div className="grid gap-1 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">
                     In stock
@@ -1699,7 +1806,7 @@ export function ProductsManager({
                 </div>
               </div>
             ) : null}
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error && !errorField ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </div>
           <DialogFooter>
             <Button
@@ -1724,143 +1831,162 @@ export function ProductsManager({
           if (!open) setMonitorProduct(null)
         }}
       />
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>SKU</TableHead>
-            <TableHead>Quantity</TableHead>
-            <TableHead>Unit</TableHead>
-            <TableHead>Low Stock Threshold</TableHead>
-            <TableHead>Cost Price</TableHead>
-            <TableHead>Selling Price</TableHead>
-            <TableHead>Last Restock</TableHead>
-            <TableHead>Supplier</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {paginatedProducts.length === 0 ? (
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell
-                colSpan={10}
-                className="text-muted-foreground"
-              >
-                No products found.
-              </TableCell>
+              <TableHead data-sticky-col>Name</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead className="text-right">Quantity</TableHead>
+              <TableHead>Unit</TableHead>
+              <TableHead className="text-right">Low Stock Threshold</TableHead>
+              <TableHead className="text-right">Cost Price</TableHead>
+              <TableHead className="text-right">Selling Price</TableHead>
+              <TableHead>Last Restock</TableHead>
+              <TableHead>Supplier</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
-          ) : (
-            paginatedProducts.map((product, productIndex) => (
-              <TableRow
-                key={product._id.toString()}
-                className={
-                  productIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
-                    : undefined
-                }
-              >
-                <TableCell>{product.name}</TableCell>
-                <TableCell>{product.sku}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <span>{formatStock(product.quantity, product)}</span>
-                    {product.quantity <= (product.lowStockThreshold ?? 0) ? (
-                      <span className="rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
-                        Low
-                      </span>
-                    ) : null}
-                  </div>
+          </TableHeader>
+          <TableBody>
+            {paginatedProducts.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={10}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  <PackageSearch
+                    aria-hidden="true"
+                    className="mx-auto mb-2 size-5"
+                  />
+                  No products found.
                 </TableCell>
-                <TableCell>
-                  <div className="grid gap-0.5">
-                    <span>{product.unit ?? "pcs"}</span>
-                    {(product.packUnits ?? []).map((pack) => (
-                      <span
-                        key={pack.name}
-                        className="text-xs text-muted-foreground"
-                      >
-                        {pack.name} = {pack.factor} {product.unit} ·{" "}
-                        {formatCurrency(pack.price)}
-                      </span>
-                    ))}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  {formatStock(product.lowStockThreshold ?? 0, product)}
-                </TableCell>
-                <TableCell>
-                  {formatCurrency(
-                    (product.costPrice ?? 0) * getCostUnit(product).factor
-                  )}
-                  {(product.packUnits?.length ?? 0) > 0 ? (
-                    <span className="text-xs text-muted-foreground">
-                      {" "}
-                      / {getCostUnit(product).name}
-                    </span>
-                  ) : null}
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <span>{formatCurrency(product.price)}</span>
-                    {product.price < (product.costPrice ?? 0) ||
-                    (product.packUnits ?? []).some(
-                      (pack) => pack.price < (product.costPrice ?? 0) * pack.factor
-                    ) ? (
-                      <span className="rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-                        Below cost
-                      </span>
-                    ) : null}
-                  </div>
-                </TableCell>
-                <TableCell>{product.lastRestockLabel ?? "-"}</TableCell>
-                <TableCell>{product.supplierName ?? "-"}</TableCell>
-                {isAdmin ? (
-                  <TableCell className="text-right">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openMonitor(product)}
-                      >
-                        <Activity className="size-4" />
-                        Monitor
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openReceive(product)}
-                        disabled={submitting}
-                      >
-                        <PackagePlus className="size-4" />
-                        Receive
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openEdit(product)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => {
-                          setDeleteError(null)
-                          setDeleteTarget(product._id)
-                        }}
-                        disabled={submitting}
-                      >
-                        Delete
-                      </Button>
+              </TableRow>
+            ) : (
+              paginatedProducts.map((product, productIndex) => (
+                <TableRow
+                  key={product._id.toString()}
+                  className={
+                    productIndex % 2 === 1
+                      ? "bg-muted/30"
+                      : undefined
+                  }
+                >
+                  <TableCell data-sticky-col className="font-medium">
+                    <div className="w-32 whitespace-normal sm:w-auto sm:whitespace-nowrap">
+                      {product.name}
                     </div>
                   </TableCell>
-                ) : <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => openEdit(product)} disabled={submitting}>Request edit</Button></TableCell>}
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-      <div className="flex flex-col gap-3 border-t border-border/80 pt-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {product.sku}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-2">
+                      <span>{formatStock(product.quantity, product)}</span>
+                      {product.quantity <= 0 ? (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive ring-1 ring-destructive/20 ring-inset">
+                          <CircleX aria-hidden="true" className="size-3.5" />
+                          Out of stock
+                        </span>
+                      ) : product.quantity <= (product.lowStockThreshold ?? 0) ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning ring-1 ring-warning/20 ring-inset">
+                          <TriangleAlert aria-hidden="true" className="size-3.5" />
+                          Low
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="grid gap-0.5">
+                      <span>{product.unit ?? "pcs"}</span>
+                      {(product.packUnits ?? []).map((pack) => (
+                        <span
+                          key={pack.name}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {pack.name} = {pack.factor} {product.unit} ·{" "}
+                          {formatCurrency(pack.price)}
+                        </span>
+                      ))}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right text-muted-foreground">
+                    {formatStock(product.lowStockThreshold ?? 0, product)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {formatCurrency(
+                      (product.costPrice ?? 0) * getCostUnit(product).factor
+                    )}
+                    {(product.packUnits?.length ?? 0) > 0 ? (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {" "}
+                        / {getCostUnit(product).name}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-2">
+                      <span className="font-medium">{formatCurrency(product.price)}</span>
+                      {product.price < (product.costPrice ?? 0) ||
+                      (product.packUnits ?? []).some(
+                        (pack) => pack.price < (product.costPrice ?? 0) * pack.factor
+                      ) ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning ring-1 ring-warning/20 ring-inset">
+                          <TriangleAlert aria-hidden="true" className="size-3.5" />
+                          Below cost
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell>{product.lastRestockLabel ?? "-"}</TableCell>
+                  <TableCell>{product.supplierName ?? "-"}</TableCell>
+                  {isAdmin ? (
+                    <TableCell className="text-right">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openMonitor(product)}
+                        >
+                          <Activity className="size-4" />
+                          Monitor
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openReceive(product)}
+                          disabled={submitting}
+                        >
+                          <PackagePlus className="size-4" />
+                          Receive
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(product)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() => {
+                            setDeleteError(null)
+                            setDeleteTarget(product._id)
+                          }}
+                          disabled={submitting}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </TableCell>
+                  ) : <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => openEdit(product)} disabled={submitting}>Request edit</Button></TableCell>}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="flex flex-col gap-3 text-sm text-muted-foreground tabular-nums sm:flex-row sm:items-center sm:justify-between">
         <p>
           Showing {visibleStart}-{visibleEnd} of {filteredProducts.length} products
         </p>

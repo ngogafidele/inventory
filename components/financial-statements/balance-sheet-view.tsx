@@ -359,7 +359,7 @@ export function BalanceSheetView() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm md:grid-cols-[1fr_auto_auto_auto]">
+      <div className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-xs md:grid-cols-[1fr_auto_auto_auto]">
         <label className="space-y-1 text-sm font-medium text-foreground">
           As of
           <Input
@@ -404,7 +404,7 @@ export function BalanceSheetView() {
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
           {error}
         </div>
       ) : null}
@@ -417,9 +417,9 @@ export function BalanceSheetView() {
         <>
           <div
             className={cn(
-              "rounded-2xl border p-4 text-sm shadow-sm",
+              "rounded-lg border p-4 text-sm shadow-xs",
               balanced
-                ? "border-border/80 bg-card text-muted-foreground"
+                ? "border-border bg-card text-muted-foreground"
                 : "border-warning/30 bg-warning/10 text-warning"
             )}
           >
@@ -435,15 +435,15 @@ export function BalanceSheetView() {
           </div>
 
           {sheet.inventoryWarnings && sheet.inventoryWarnings.length > 0 ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               Inconsistent stock history for: {sheet.inventoryWarnings.join(", ")}.
               These are excluded from the inventory valuation.
             </div>
           ) : null}
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-              <h3 className="text-lg font-semibold">Assets</h3>
+            <section className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-xs">
+              <h3 className="text-base font-semibold">Assets</h3>
               <Section title="Current assets">
                 <LineRows
                   lines={sheet.assets.current}
@@ -466,8 +466,8 @@ export function BalanceSheetView() {
               </div>
             </section>
 
-            <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-              <h3 className="text-lg font-semibold">Liabilities &amp; Equity</h3>
+            <section className="space-y-4 rounded-lg border border-border bg-card p-4 shadow-xs">
+              <h3 className="text-base font-semibold">Liabilities &amp; Equity</h3>
               <Section title="Current liabilities">
                 <LineRows
                   lines={sheet.liabilities.current}
@@ -520,7 +520,7 @@ export function BalanceSheetView() {
           </DialogHeader>
 
           {formError ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {formError}
             </div>
           ) : null}
@@ -638,7 +638,7 @@ export function BalanceSheetView() {
           </DialogHeader>
 
           {deleteError ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
               {deleteError}
             </div>
           ) : null}

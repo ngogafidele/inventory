@@ -168,7 +168,7 @@ export function IncomeStatementView() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm md:grid-cols-[1fr_1fr_auto]">
+      <div className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-xs md:grid-cols-[1fr_1fr_auto]">
         <label className="space-y-1 text-sm font-medium text-foreground">
           From
           <Input
@@ -231,14 +231,14 @@ export function IncomeStatementView() {
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
           {error}
         </div>
       ) : null}
 
-      <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-lg font-semibold">Income Statement</h3>
+          <h3 className="text-base font-semibold">Income Statement</h3>
           {range ? (
             <p className="text-sm text-muted-foreground">
               {range.from} to {range.to}

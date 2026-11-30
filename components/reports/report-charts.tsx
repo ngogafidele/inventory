@@ -55,7 +55,10 @@ function compactCurrency(value: number) {
 
 function EmptyChart({ message }: { message: string }) {
   return (
-    <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground">
+    <div
+      role="status"
+      className="flex h-40 items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 px-4 text-center text-sm text-muted-foreground"
+    >
       {message}
     </div>
   )
@@ -75,7 +78,7 @@ function ChartLegend({
         >
           <span
             aria-hidden
-            className="h-2.5 w-2.5 rounded-full"
+            className="h-2.5 w-2.5 rounded-sm"
             style={{ backgroundColor: item.color }}
           />
           {item.label}
@@ -103,7 +106,7 @@ function TrendTooltip({
   if (!active || !payload || payload.length === 0) return null
 
   return (
-    <div className="min-w-44 rounded-lg border border-border bg-popover px-3 py-2 shadow-md">
+    <div className="min-w-44 rounded-md border border-border bg-popover px-3 py-2 shadow-md">
       <p className="text-xs font-medium text-popover-foreground">{label}</p>
       <div className="mt-1 space-y-1">
         {payload.map((entry) => (
@@ -287,7 +290,7 @@ function BridgeTooltip({
   if (!active || !row) return null
 
   return (
-    <div className="rounded-lg border border-border bg-popover px-3 py-2 shadow-md">
+    <div className="rounded-md border border-border bg-popover px-3 py-2 shadow-md">
       <p className="text-xs font-medium text-popover-foreground">{row.name}</p>
       <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
         {formatCurrency(row.value)}

@@ -10,6 +10,9 @@ import { SalesManager } from "@/components/sales/sales-manager"
 import { formatInKigali, formatKigaliDateInput } from "@/lib/utils/time"
 import { lineBaseQuantity, type PackUnit } from "@/lib/utils/units"
 import { baseQuantityExpr } from "@/lib/db/quantity-expr"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
+import { stockLinesOf } from "@/lib/db/sale-items"
+import { toSaleSupplier } from "@/lib/db/supplier-payables"
 
 type PopulatedSaleUser = {
   _id: { toString(): string }
@@ -18,7 +21,10 @@ type PopulatedSaleUser = {
 }
 
 type SalesPageSaleItem = {
-  productId: { toString(): string }
+  source?: "stock" | "sourced"
+  // Absent on sourced lines (bought from another shop for the sale).
+  productId?: { toString(): string } | null
+  supplierName?: string
   name: string
   sku: string
   unit?: string
@@ -50,6 +56,13 @@ type SalesPageSale = {
     paymentDate?: Date
   }
   items: SalesPageSaleItem[]
+  payments?: Array<{
+    amount: number
+    paymentMethod: "cash" | "bank" | "mobile"
+    paidAt?: Date
+    receivedBy?: { toString(): string }
+    notes?: string
+  }>
   deletedAt?: Date
   deletedBy?: PopulatedSaleUser | { toString(): string }
 }
@@ -80,6 +93,17 @@ type ReturnedQuantityRow = {
 
 type SalesReturnStatus = "none" | "partial" | "returned"
 
+type SalesPagePayable = {
+  saleId: { toString(): string }
+  supplierName: string
+  supplierPhone?: string
+  status: "paid" | "unpaid"
+  dueDate?: Date | null
+  amountPaid: number
+  remainingBalance: number
+  payments?: Array<{ paymentMethod: "cash" | "bank" | "mobile" }>
+}
+
 function isPopulatedSaleUser(
   value: SalesPageSale["createdBy"]
 ): value is PopulatedSaleUser {
@@ -103,7 +127,7 @@ export default async function SalesPage({
   const resolvedSearchParams = searchParams ? await searchParams : {}
 
   await connectToDatabase()
-  const [sales, deletedSales, products, invoices, returnedRows] = await Promise.all([
+  const [sales, deletedSales, products, invoices, returnedRows, payables] = await Promise.all([
     Sale.find({ store, deletedAt: null })
       .populate("createdBy", "name email")
       .sort({ createdAt: -1 })
@@ -133,6 +157,12 @@ export default async function SalesPage({
         },
       },
     ]),
+    // Deleted sales keep their (hidden) payables, so no deletedAt filter.
+    SupplierPayable.find({ store })
+      .select(
+        "saleId supplierName supplierPhone status dueDate amountPaid remainingBalance payments.paymentMethod"
+      )
+      .lean<SalesPagePayable[]>(),
   ])
 
   const returnedQuantityBySaleId = new Map<string, number>()
@@ -154,8 +184,22 @@ export default async function SalesPage({
     returnedItemsBySaleId.set(saleId, items)
   })
 
+  // Per sale, the shops its sourced lines came from and how each is paid, so
+  // the edit form can show them and the list can flag what is still owed.
+  const suppliersBySaleId = new Map<
+    string,
+    Array<ReturnType<typeof toSaleSupplier>>
+  >()
+  payables.forEach((payable) => {
+    const saleId = payable.saleId.toString()
+    const list = suppliersBySaleId.get(saleId) ?? []
+    list.push(toSaleSupplier(payable))
+    suppliersBySaleId.set(saleId, list)
+  })
+
   const getReturnStatus = (sale: SalesPageSale): SalesReturnStatus => {
-    const soldQuantity = sale.items.reduce(
+    // Only stock lines can be returned, so only they count here.
+    const soldQuantity = stockLinesOf(sale.items).reduce(
       (sum, item) => sum + lineBaseQuantity(item),
       0
     )
@@ -202,8 +246,23 @@ export default async function SalesPage({
       : undefined,
     items: sale.items.map((item) => ({
       ...item,
-      productId: item.productId.toString(),
+      source: item.source ?? "stock",
+      productId: item.productId?.toString() ?? "",
     })),
+    suppliers: suppliersBySaleId.get(sale._id.toString()) ?? [],
+    // `...sale` above carries every raw field to the client. Loan installments
+    // hold an ObjectId (receivedBy), which React cannot pass from a Server
+    // Component, so payments and deletedBy are converted to plain values.
+    payments: (sale.payments ?? []).map((payment) => ({
+      amount: payment.amount,
+      paymentMethod: payment.paymentMethod,
+      paidAt: payment.paidAt?.toISOString(),
+      receivedBy: payment.receivedBy?.toString(),
+      notes: payment.notes ?? "",
+    })),
+    deletedBy: isPopulatedSaleUser(sale.deletedBy)
+      ? sale.deletedBy._id.toString()
+      : sale.deletedBy?.toString(),
     returnedItems: returnedItemsBySaleId.get(sale._id.toString()) ?? [],
     returnStatus: getReturnStatus(sale),
   })

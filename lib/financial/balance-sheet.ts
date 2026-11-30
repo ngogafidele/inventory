@@ -10,6 +10,8 @@
 //     purchase cost of receipts on/before the date, falling back to the latest sale
 //     cost, then the product's current costPrice.
 //   - Accounts Receivable: outstanding loan balances rewound from dated payments.
+//   - Accounts Payable: what is owed to outside shops for sourced sale lines,
+//     rewound from dated payments the same way.
 //   - Equity: Retained Earnings (net profit through the prior year-end) plus Current
 //     Year Earnings (net profit for the as-of year to date), both via the income
 //     statement formula.
@@ -23,6 +25,7 @@ import { ProductReceipt } from "@/lib/db/models/ProductReceipt"
 import { ReturnModel } from "@/lib/db/models/Return"
 import { Sale } from "@/lib/db/models/Sale"
 import { StockAdjustment } from "@/lib/db/models/StockAdjustment"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import {
   BalanceSheetItem,
   type BalanceSheetCategory,
@@ -429,6 +432,51 @@ async function computeAccountsReceivable(
   return rows[0]?.total ?? 0
 }
 
+// What is still owed to outside shops for sourced sale lines as of the date:
+// each purchase's cost minus the payments made to that shop before the cutoff.
+async function computeAccountsPayable(
+  store: StoreKey,
+  endExclusive: Date
+): Promise<number> {
+  const rows = await SupplierPayable.aggregate<{ total: number }>([
+    {
+      $match: { store, deletedAt: null, purchasedAt: { $lt: endExclusive } },
+    },
+    {
+      $project: {
+        owed: {
+          $max: [
+            0,
+            {
+              $subtract: [
+                "$totalCost",
+                {
+                  $sum: {
+                    $map: {
+                      input: {
+                        $filter: {
+                          input: { $ifNull: ["$payments", []] },
+                          as: "payment",
+                          cond: { $lt: ["$$payment.paidAt", endExclusive] },
+                        },
+                      },
+                      as: "payment",
+                      in: "$$payment.amount",
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { $group: { _id: null, total: { $sum: "$owed" } } },
+  ])
+
+  return rows[0]?.total ?? 0
+}
+
 function sumLines(lines: BalanceSheetLine[]) {
   return lines.reduce((total, line) => total + line.amount, 0)
 }
@@ -455,6 +503,7 @@ export async function computeBalanceSheet(
   const [
     inventory,
     accountsReceivable,
+    accountsPayable,
     cashPosition,
     retainedIncome,
     currentYearIncome,
@@ -462,6 +511,7 @@ export async function computeBalanceSheet(
   ] = await Promise.all([
     computeInventoryValue(store, endExclusive),
     computeAccountsReceivable(store, endExclusive),
+    computeAccountsPayable(store, endExclusive),
     computeCashPosition(store, endExclusive),
     // Net profit through the prior year-end (cumulative when the split is absent).
     computeIncomeStatement(store, { endExclusive: yearStart ?? endExclusive }),
@@ -496,7 +546,15 @@ export async function computeBalanceSheet(
     ...resolvedManual.current_asset,
   ]
   const fixedAssets = [...resolvedManual.fixed_asset]
-  const currentLiabilities = [...resolvedManual.current_liability]
+  const currentLiabilities: BalanceSheetLine[] = [
+    {
+      label: "Accounts Payable",
+      amount: accountsPayable,
+      source: "auto",
+      note: "Unpaid balances owed to other shops for sourced sale items",
+    },
+    ...resolvedManual.current_liability,
+  ]
   const longTermLiabilities = [...resolvedManual.long_term_liability]
 
   const equityLines: BalanceSheetLine[] = [

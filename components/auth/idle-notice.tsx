@@ -23,7 +23,7 @@ export function IdleNotice() {
   if (!wasIdle) return null
 
   return (
-    <div className="mb-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+    <div role="status" className="mb-4 rounded-md border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm text-warning">
       {IDLE_NOTICE}
     </div>
   )

@@ -15,11 +15,11 @@ export default async function FinancialStatementsPage() {
   return (
     <div className="space-y-6">
       <IdleGuard />
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           {STORE_LABELS[store]} Accounting
         </p>
-        <h2 className="text-2xl font-semibold">Financial Reports</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Financial Reports</h2>
         <p className="text-sm text-muted-foreground">
           Income statement and balance sheet for {STORE_LABELS[store]}.
         </p>

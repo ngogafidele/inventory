@@ -7,6 +7,7 @@ import {
   Boxes,
   Coins,
   Clock,
+  HandCoins,
   Landmark,
   Package,
   PackageSearch,
@@ -46,6 +47,8 @@ type StatsResponse = {
   returnsToday: number
   costOfSalesToday?: number
   loansToday: number
+  // Still owed to other shops for sourced items (all dates).
+  payablesAmount?: number
   grossProfitToday?: number
   expensesToday: number
   profitToday?: number
@@ -83,6 +86,7 @@ const nonAdminCardLabels = new Set([
   "Revenue Today",
   "Today's Returns",
   "Today's Loans",
+  "Owed to Shops",
   "Expenses Today",
   "Cash Payments",
   "Bank Payments",
@@ -112,101 +116,108 @@ export function DashboardStats({ store, isAdmin }: DashboardStatsProps) {
   }
 
   if (!stats) {
-    return <p className="text-sm text-muted-foreground">No stats available.</p>
+    return (
+      <p className="rounded-lg border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+        No stats available.
+      </p>
+    )
   }
 
   const profitToday = stats.profitToday ?? 0
-  const cards = [
+  // Each card is tinted by its group (MASTER.md §5 KPI; colours live in
+  // globals.css under data-kpi-tone): primary = inventory and activity,
+  // success = money in, info = payments received, brand = cost of goods,
+  // destructive = money out or loss, warning = credit.
+  const cards: Array<{
+    label: string
+    value: string | number
+    icon: typeof Boxes
+    tone: "primary" | "success" | "info" | "brand" | "destructive" | "warning"
+    valueClassName?: string
+    adminOnly?: boolean
+  }> = [
     {
       label: "Products",
       value: stats.productCount ?? 0,
       icon: Boxes,
-      className: "border-lime-200 bg-lime-50 text-lime-950",
-      iconClassName: "text-lime-700",
+      tone: "primary",
       adminOnly: true,
     },
     {
       label: "Total Stock Value",
       value: formatCurrency(stats.stockValue ?? 0),
       icon: Warehouse,
-      className: "border-indigo-200 bg-indigo-50 text-indigo-950",
-      iconClassName: "text-indigo-700",
+      tone: "primary",
       adminOnly: true,
     },
     {
       label: "Sales Today",
       value: stats.salesToday,
       icon: ReceiptText,
-      className: "border-violet-200 bg-violet-50 text-violet-950",
-      iconClassName: "text-violet-700",
+      tone: "primary",
     },
     {
       label: "Revenue Today",
       value: formatCurrency(stats.revenueToday),
       icon: Coins,
-      className: "border-emerald-200 bg-emerald-50 text-emerald-950",
-      iconClassName: "text-emerald-700",
+      tone: "success",
     },
     {
       label: "Today's Returns",
       value: `-${formatCurrency(stats.returnsToday)}`,
       icon: RotateCcw,
-      className: "border-red-200 bg-red-50 text-red-950",
-      iconClassName: "text-red-700",
+      tone: "destructive",
     },
     {
       label: "Today's Loans",
       value: formatCurrency(stats.loansToday),
       icon: Clock,
-      className: "border-orange-200 bg-orange-50 text-orange-950",
-      iconClassName: "text-orange-700",
+      tone: "warning",
+    },
+    {
+      label: "Owed to Shops",
+      value: formatCurrency(stats.payablesAmount ?? 0),
+      icon: HandCoins,
+      tone: "warning",
     },
     {
       label: "Cost of Sales",
       value: formatCurrency(stats.costOfSalesToday ?? 0),
       icon: Package,
-      className: "border-sky-200 bg-sky-50 text-sky-950",
-      iconClassName: "text-sky-700",
+      tone: "brand",
       adminOnly: true,
     },
     {
       label: "Expenses Today",
       value: formatCurrency(stats.expensesToday),
       icon: Wallet,
-      className: "border-rose-200 bg-rose-50 text-rose-950",
-      iconClassName: "text-rose-700",
+      tone: "destructive",
     },
     {
       label: "Profit Today",
       value: formatCurrency(profitToday),
       icon: TrendingUp,
-      className:
-        profitToday >= 0
-          ? "border-teal-200 bg-teal-50 text-teal-950"
-          : "border-amber-200 bg-amber-50 text-amber-950",
-      iconClassName: profitToday >= 0 ? "text-teal-700" : "text-amber-700",
+      tone: profitToday >= 0 ? "success" : "destructive",
+      valueClassName: profitToday >= 0 ? undefined : "text-destructive",
       adminOnly: true,
     },
     {
       label: "Cash Payments",
       value: formatCurrency(stats.paymentsByMethod.cash),
       icon: Banknote,
-      className: "border-green-200 bg-green-50 text-green-950",
-      iconClassName: "text-green-700",
+      tone: "info",
     },
     {
       label: "Bank Payments",
       value: formatCurrency(stats.paymentsByMethod.bank),
       icon: Landmark,
-      className: "border-blue-200 bg-blue-50 text-blue-950",
-      iconClassName: "text-blue-700",
+      tone: "info",
     },
     {
       label: "Mobile Payments",
       value: formatCurrency(stats.paymentsByMethod.mobile),
       icon: Smartphone,
-      className: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-950",
-      iconClassName: "text-fuchsia-700",
+      tone: "info",
     },
   ]
   const visibleCards = isAdmin
@@ -216,135 +227,162 @@ export function DashboardStats({ store, isAdmin }: DashboardStatsProps) {
       )
 
   return (
-    <div className="space-y-14">
-      <div className="grid gap-x-5 gap-y-12 md:grid-cols-2 xl:grid-cols-6">
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visibleCards.map((card) => (
           <div
             key={card.label}
-            className={cn("rounded-2xl border p-4 shadow-sm", card.className)}
+            data-kpi-tone={card.tone}
+            className="rounded-lg border p-4 shadow-xs"
           >
-            <div className="flex items-center justify-between">
-              <p className="max-w-36 text-xs uppercase leading-4 tracking-[0.12em] opacity-70">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-sm leading-5 text-muted-foreground">
                 {card.label}
               </p>
-              <card.icon className={cn("size-4", card.iconClassName)} />
+              <span
+                aria-hidden="true"
+                data-kpi-icon
+                className="flex size-8 shrink-0 items-center justify-center rounded-md"
+              >
+                <card.icon className="size-4" />
+              </span>
             </div>
-            <p className="mt-2 text-2xl font-semibold">{card.value}</p>
+            <p
+              className={cn(
+                "mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums",
+                card.valueClassName
+              )}
+            >
+              {card.value}
+            </p>
           </div>
         ))}
       </div>
 
       {isAdmin ? (
-        <>
-          <div className="grid gap-12">
-            <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                    Sales Activity
-                  </p>
-                  <h3 className="text-lg font-semibold">Recent Sales</h3>
-                </div>
-                <ReceiptText className="size-4 text-primary" />
+        <div className="grid gap-4 xl:grid-cols-2">
+          <section
+            aria-labelledby="dashboard-recent-sales"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-xs"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div>
+                <h3
+                  id="dashboard-recent-sales"
+                  className="text-base font-semibold"
+                >
+                  Recent Sales
+                </h3>
+                <p className="text-xs text-muted-foreground">Sales Activity</p>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Quantity Sold</TableHead>
-                    <TableHead>Total</TableHead>
+              <span
+                aria-hidden="true"
+                className="flex size-8 items-center justify-center rounded-md bg-muted text-muted-foreground"
+              >
+                <ReceiptText className="size-4" />
+              </span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Date</TableHead>
+                  <TableHead className="text-right">Quantity Sold</TableHead>
+                  <TableHead className="pr-4 text-right">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(stats.recentSales ?? []).length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={3}
+                      className="py-8 text-center text-muted-foreground"
+                    >
+                      No sales recorded yet.
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(stats.recentSales ?? []).length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-muted-foreground">
-                        No sales recorded yet.
+                ) : (
+                  (stats.recentSales ?? []).map((sale) => (
+                    <TableRow key={sale._id}>
+                      <TableCell className="pl-4">
+                        {formatInKigali(sale.createdAt, {
+                          year: "numeric",
+                          month: "2-digit",
+                          day: "2-digit",
+                        })}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {sale.quantitySold} {sale.units.join("/")}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right font-medium">
+                        {formatCurrency(sale.totalAmount)}
                       </TableCell>
                     </TableRow>
-                  ) : (
-                    (stats.recentSales ?? []).map((sale, saleIndex) => (
-                      <TableRow
-                        key={sale._id}
-                        className={
-                          saleIndex % 2 === 1
-                            ? "bg-muted/60 hover:bg-muted/70"
-                            : undefined
-                        }
-                      >
-                        <TableCell>
-                          {formatInKigali(sale.createdAt, {
-                            year: "numeric",
-                            month: "2-digit",
-                            day: "2-digit",
-                          })}
-                        </TableCell>
-                        <TableCell>
-                          {sale.quantitySold} {sale.units.join("/")}
-                        </TableCell>
-                        <TableCell>{formatCurrency(sale.totalAmount)}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </section>
 
-          <div className="grid gap-12">
-            <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                    Product Performance
-                  </p>
-                  <h3 className="text-lg font-semibold">Top Moving Products</h3>
-                </div>
-                <PackageSearch className="size-4 text-primary" />
+          <section
+            aria-labelledby="dashboard-top-moving"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-xs"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div>
+                <h3 id="dashboard-top-moving" className="text-base font-semibold">
+                  Top Moving Products
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Product Performance
+                </p>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead>Sold</TableHead>
-                    <TableHead>Value</TableHead>
+              <span
+                aria-hidden="true"
+                className="flex size-8 items-center justify-center rounded-md bg-muted text-muted-foreground"
+              >
+                <PackageSearch className="size-4" />
+              </span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Product</TableHead>
+                  <TableHead className="text-right">Sold</TableHead>
+                  <TableHead className="pr-4 text-right">Value</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(stats.topMoving ?? []).length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={3}
+                      className="py-8 text-center text-muted-foreground"
+                    >
+                      No movement data yet.
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(stats.topMoving ?? []).length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-muted-foreground">
-                        No movement data yet.
+                ) : (
+                  (stats.topMoving ?? []).map((item) => (
+                    <TableRow key={item.sku}>
+                      <TableCell className="pl-4">
+                        <p className="font-medium">{item.name}</p>
+                        <p className="font-mono text-xs text-muted-foreground">
+                          {item.sku}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {item.soldQuantity} {item.unit}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right font-medium">
+                        {formatCurrency(item.salesValue)}
                       </TableCell>
                     </TableRow>
-                  ) : (
-                    (stats.topMoving ?? []).map((item, itemIndex) => (
-                      <TableRow
-                        key={item.sku}
-                        className={
-                          itemIndex % 2 === 1
-                            ? "bg-muted/60 hover:bg-muted/70"
-                            : undefined
-                        }
-                      >
-                        <TableCell>
-                          <p className="font-medium">{item.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {item.sku}
-                          </p>
-                        </TableCell>
-                        <TableCell>
-                          {item.soldQuantity} {item.unit}
-                        </TableCell>
-                        <TableCell>{formatCurrency(item.salesValue)}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-        </>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </section>
+        </div>
       ) : null}
     </div>
   )

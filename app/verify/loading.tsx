@@ -7,9 +7,9 @@ export default function Loading() {
     <main
       role="status"
       aria-label="Loading verification"
-      className="brand-auth-surface flex min-h-screen items-center justify-center p-4"
+      className="brand-auth-surface flex min-h-dvh items-center justify-center p-4"
     >
-      <section className="w-full max-w-md rounded-xl border border-border/80 bg-card p-5 shadow-xl sm:p-7">
+      <section className="w-full max-w-md rounded-lg border border-border bg-card p-5 shadow-xl sm:p-7">
         <div className="mb-6 space-y-3">
           <Skeleton className="size-10 rounded-lg" />
           <Skeleton className="h-8 w-56" />

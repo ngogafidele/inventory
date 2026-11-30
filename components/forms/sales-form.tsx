@@ -15,9 +15,9 @@ export function SalesForm() {
         setTimeout(() => setSaving(false), 300)
       }}
     >
-      <label className="flex flex-col gap-2 text-sm">
+      <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
         Notes
-        <textarea className="min-h-[120px] rounded-md border border-border px-3 py-2" />
+        <textarea className="min-h-[120px] w-full rounded-md border border-input bg-card px-3 py-2 text-base font-normal text-foreground shadow-xs transition-[color,border-color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 md:text-sm" />
       </label>
       <button
         type="submit"

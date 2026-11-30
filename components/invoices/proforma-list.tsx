@@ -379,9 +379,10 @@ export function ProformaInvoicesList({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative w-full lg:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
+            aria-label="Search proforma invoices"
             placeholder="Search proforma invoices"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -389,23 +390,23 @@ export function ProformaInvoicesList({
         </div>
       </div>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Number</TableHead>
               <TableHead>Date</TableHead>
               <TableHead>Customer</TableHead>
-              <TableHead>Amount</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visibleProformas.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-muted-foreground">
+                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                   No proforma invoices found.
                 </TableCell>
               </TableRow>
@@ -415,16 +416,16 @@ export function ProformaInvoicesList({
                   key={proforma._id}
                   className={
                     proformaIndex % 2 === 1
-                      ? "bg-muted/60 hover:bg-muted/70"
+                      ? "bg-muted/30"
                       : undefined
                   }
                 >
-                  <TableCell className="font-semibold">
+                  <TableCell className="font-mono text-[0.8125rem] font-medium">
                     {proforma.proformaNumber}
                   </TableCell>
-                  <TableCell>{formatDate(proforma.issuedAt)}</TableCell>
-                  <TableCell>{proforma.customerName}</TableCell>
-                  <TableCell>{formatCurrency(proforma.totalAmount)}</TableCell>
+                  <TableCell className="text-muted-foreground">{formatDate(proforma.issuedAt)}</TableCell>
+                  <TableCell className="font-medium">{proforma.customerName}</TableCell>
+                  <TableCell className="text-right font-medium">{formatCurrency(proforma.totalAmount)}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <Button
@@ -440,7 +441,8 @@ export function ProformaInvoicesList({
                         variant="outline"
                         onClick={() => downloadPdf(proforma)}
                       >
-                        <Download className="size-4" />
+                        <Download aria-hidden="true" className="size-4" />
+                        <span className="sr-only">Download PDF</span>
                       </Button>
                       {canManageInvoices ? (
                         <Button
@@ -460,7 +462,8 @@ export function ProformaInvoicesList({
                           onClick={() => deleteProforma(proforma)}
                           disabled={submitting}
                         >
-                          <Trash2 className="size-4" />
+                          <Trash2 aria-hidden="true" className="size-4" />
+                          <span className="sr-only">Delete</span>
                         </Button>
                       ) : null}
                     </div>
@@ -481,14 +484,14 @@ export function ProformaInvoicesList({
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {activeProformaId ? "Edit proforma invoice" : "New proforma invoice"}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <label className="grid gap-1 text-sm">
+          <div className="grid gap-4">
+            <label className="grid gap-1.5 text-sm font-medium text-foreground">
               Customer name
               <Input
                 value={formState.customerName}
@@ -500,8 +503,8 @@ export function ProformaInvoicesList({
                 }
               />
             </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer email optional
                 <Input
                   type="email"
@@ -514,9 +517,10 @@ export function ProformaInvoicesList({
                   }
                 />
               </label>
-              <label className="grid gap-1 text-sm">
+              <label className="grid gap-1.5 text-sm font-medium text-foreground">
                 Customer phone optional
                 <Input
+                  inputMode="tel"
                   value={formState.customerPhone}
                   onChange={(event) =>
                     setFormState((prev) => ({
@@ -527,10 +531,10 @@ export function ProformaInvoicesList({
                 />
               </label>
             </div>
-            <div className="grid gap-3">
+            <div className="grid gap-4">
               <h3 className="text-sm font-semibold">Items</h3>
 
-              <div className="grid gap-3">
+              <div className="grid gap-4">
                 {formState.items.map((item, index) => (
                   <div
                     key={item.id}
@@ -545,10 +549,11 @@ export function ProformaInvoicesList({
                         onClick={() => removeItem(item.id)}
                         disabled={formState.items.length === 1}
                       >
-                        <Trash2 className="size-4" />
+                        <Trash2 aria-hidden="true" className="size-4" />
+                        <span className="sr-only">Remove item</span>
                       </Button>
                     </div>
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid gap-1.5 text-sm font-medium text-foreground">
                       Item name
                       <Input
                         value={item.description}
@@ -557,8 +562,8 @@ export function ProformaInvoicesList({
                         }
                       />
                     </label>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="grid gap-1 text-sm">
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Unit
                         <Input
                           value={item.unit}
@@ -567,7 +572,7 @@ export function ProformaInvoicesList({
                           }
                         />
                       </label>
-                      <label className="grid gap-1 text-sm">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Quantity
                         <Input
                           type="number"
@@ -578,7 +583,7 @@ export function ProformaInvoicesList({
                           }
                         />
                       </label>
-                      <label className="grid gap-1 text-sm">
+                      <label className="grid gap-1.5 text-sm font-medium text-foreground">
                         Unit price
                         <Input
                           type="number"
@@ -604,7 +609,7 @@ export function ProformaInvoicesList({
                 Add item
               </Button>
             </div>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>

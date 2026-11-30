@@ -2,7 +2,8 @@
 //
 //   In:  customer collections — money taken at the point of sale (dated by the
 //        sale) plus loan installments (dated by their own paidAt).
-//   Out: supplier purchases (product receipts), operating expenses, and net
+//   Out: supplier purchases (product receipts), payments to outside shops for
+//        sourced sale lines (dated by their paidAt), operating expenses, and net
 //        customer refunds (returned value minus replacement goods issued).
 //
 // Dating: money flows use the date the money actually moved, so a return is dated
@@ -18,6 +19,7 @@ import { Expense } from "@/lib/db/models/Expense"
 import { ProductReceipt } from "@/lib/db/models/ProductReceipt"
 import { ReturnModel } from "@/lib/db/models/Return"
 import { Sale } from "@/lib/db/models/Sale"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import type { StoreKey } from "@/lib/auth/session"
 
 type SumAgg = { total: number }
@@ -201,7 +203,7 @@ export async function computeCashPosition(
   store: StoreKey,
   endExclusive: Date
 ): Promise<number> {
-  const [collected, netRefunds, expenseAgg, purchaseAgg] = await Promise.all([
+  const [collected, netRefunds, expenseAgg, purchaseAgg, shopPaymentAgg] = await Promise.all([
     computeCashCollected(store, endExclusive),
     computeNetRefunds(store, endExclusive),
     Expense.aggregate<SumAgg>([
@@ -217,12 +219,21 @@ export async function computeCashPosition(
         },
       },
     ]),
+    // Payments to outside shops for sourced sale lines, on the day each was
+    // paid. What is still owed shows as Accounts Payable instead.
+    SupplierPayable.aggregate<SumAgg>([
+      { $match: { store, deletedAt: null } },
+      { $unwind: "$payments" },
+      { $match: { "payments.paidAt": { $lt: endExclusive } } },
+      { $group: { _id: null, total: { $sum: "$payments.amount" } } },
+    ]),
   ])
 
   return (
     collected -
     netRefunds -
     (expenseAgg[0]?.total ?? 0) -
-    (purchaseAgg[0]?.total ?? 0)
+    (purchaseAgg[0]?.total ?? 0) -
+    (shopPaymentAgg[0]?.total ?? 0)
   )
 }

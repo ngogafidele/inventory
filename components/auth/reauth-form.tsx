@@ -57,8 +57,8 @@ export function ReauthForm({
     // brand-auth-surface is what defines --brand-navy and the rest of the auth
     // palette; without it those variables are unset and anything styled with
     // them renders unstyled. Every other auth screen wraps in it too.
-    <main className="brand-auth-surface flex min-h-screen items-center justify-center p-4">
-      <section className="w-full max-w-md rounded-xl border border-border/80 bg-card p-5 shadow-xl sm:p-7">
+    <main className="brand-auth-surface flex min-h-dvh items-center justify-center p-4">
+      <section className="w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-xl sm:p-8">
         <div className="mb-6">
           <div className="mb-3 flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <ShieldCheck className="size-5" />
@@ -74,7 +74,7 @@ export function ReauthForm({
         </div>
 
         {message ? (
-          <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
             {message}
           </div>
         ) : null}
@@ -97,7 +97,7 @@ export function ReauthForm({
               />
               <button
                 type="button"
-                className="absolute right-3 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                className="absolute top-1/2 right-1 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setShowPassword((current) => !current)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >

@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { STORE_KEYS, STORE_LABELS, type StoreKey } from "@/lib/utils/constants"
+import { Store } from "lucide-react"
 
 export function StoreSwitcher({
   currentStore,
@@ -50,14 +51,16 @@ export function StoreSwitcher({
   return (
     <Select value={currentStore} onValueChange={handleChange}>
       <SelectTrigger
-        className="h-12 min-w-40 border-primary/40 bg-primary/10 px-4 text-base font-semibold text-primary shadow-sm hover:bg-primary/15"
+        aria-label="Active store"
+        className="min-w-36 gap-2 border-primary/30 bg-primary/5 font-semibold text-primary hover:bg-primary/10"
         disabled={isPending || availableStores.length < 2}
       >
+        <Store aria-hidden="true" className="size-4 text-primary" />
         <SelectValue placeholder="Select store" />
       </SelectTrigger>
       <SelectContent>
         {availableStores.map((store) => (
-          <SelectItem key={store} value={store} className="py-2 text-base">
+          <SelectItem key={store} value={store}>
             {STORE_LABELS[store]}
           </SelectItem>
         ))}

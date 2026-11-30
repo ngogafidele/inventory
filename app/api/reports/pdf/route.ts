@@ -9,6 +9,7 @@ import { Invoice } from "@/lib/db/models/Invoice"
 import { Product } from "@/lib/db/models/Product"
 import { ReturnModel } from "@/lib/db/models/Return"
 import { Sale } from "@/lib/db/models/Sale"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import { StockAdjustment } from "@/lib/db/models/StockAdjustment"
 import { getPaymentMethodTotals } from "@/lib/db/payments"
 import {
@@ -432,6 +433,19 @@ export async function GET(request: NextRequest) {
     )
 
     const paymentTotals = await getPaymentMethodTotals(store, periodFilter)
+    // Same as the Reports page: unpaid amounts owed to other shops for items
+    // bought for sales in the period.
+    const payableTotals = await SupplierPayable.aggregate<{ total: number }>([
+      {
+        $match: {
+          store,
+          deletedAt: null,
+          status: "unpaid",
+          purchasedAt: periodFilter,
+        },
+      },
+      { $group: { _id: null, total: { $sum: "$remainingBalance" } } },
+    ])
 
     const reports = [store].map((reportStore) => {
       const products = productMap.get(reportStore)
@@ -461,6 +475,7 @@ export async function GET(request: NextRequest) {
         invoices: invoices?.invoices ?? 0,
         unpaidInvoices: invoices?.unpaidInvoices ?? 0,
         outstanding: outstandingSales?.outstanding ?? 0,
+        payables: payableTotals[0]?.total ?? 0,
         adjustments: adjustments?.adjustments ?? 0,
         cash: paymentTotals.cash,
         bank: paymentTotals.bank,

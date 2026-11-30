@@ -10,6 +10,7 @@ import { ReturnModel } from "@/lib/db/models/Return"
 import { Sale } from "@/lib/db/models/Sale"
 import { StockAdjustment } from "@/lib/db/models/StockAdjustment"
 import { Expense } from "@/lib/db/models/Expense"
+import { SupplierPayable } from "@/lib/db/models/SupplierPayable"
 import { getPaymentMethodTotals } from "@/lib/db/payments"
 import { STORE_LABELS } from "@/lib/utils/constants"
 import { formatCurrency } from "@/lib/utils/format"
@@ -54,6 +55,8 @@ type StoreReport = {
   invoices: number
   unpaidInvoices: number
   outstanding: number
+  // Still owed to other shops for items bought in this period.
+  payables: number
   adjustments: number
 }
 
@@ -242,6 +245,7 @@ function sumReports(reports: StoreReport[]) {
       invoices: total.invoices + report.invoices,
       unpaidInvoices: total.unpaidInvoices + report.unpaidInvoices,
       outstanding: total.outstanding + report.outstanding,
+      payables: total.payables + report.payables,
       adjustments: total.adjustments + report.adjustments,
     }),
     {
@@ -256,6 +260,7 @@ function sumReports(reports: StoreReport[]) {
       invoices: 0,
       unpaidInvoices: 0,
       outstanding: 0,
+      payables: 0,
       adjustments: 0,
     }
   )
@@ -623,6 +628,23 @@ export default async function ReportsPage({
   const outstandingSalesMap = new Map(
     outstandingSalesTotals.map((item) => [item._id, item])
   )
+  // Mirrors Loans: what is still unpaid on items bought from other shops for
+  // sales made in the period.
+  const payableTotals = await SupplierPayable.aggregate<{
+    _id: StoreKey
+    payables: number
+  }>([
+    {
+      $match: {
+        store: currentStore,
+        deletedAt: null,
+        status: "unpaid",
+        purchasedAt: periodFilter,
+      },
+    },
+    { $group: { _id: "$store", payables: { $sum: "$remainingBalance" } } },
+  ])
+  const payableMap = new Map(payableTotals.map((item) => [item._id, item]))
 
   const storeReports = [currentStore].map((store) => {
     const products = productMap.get(store)
@@ -651,6 +673,7 @@ export default async function ReportsPage({
       invoices: invoices?.invoices ?? 0,
       unpaidInvoices: invoices?.unpaidInvoices ?? 0,
       outstanding: outstandingSales?.outstanding ?? 0,
+      payables: payableMap.get(store)?.payables ?? 0,
       adjustments: adjustments?.adjustments ?? 0,
     } satisfies StoreReport
   })
@@ -709,83 +732,98 @@ export default async function ReportsPage({
   const fromLabel = formatDateOnly(range.from)
   const toLabel = formatDateOnly(range.to)
   const paymentTotals = await getPaymentMethodTotals(currentStore, periodFilter)
+  // Tinted by group (MASTER.md §5 KPI; colours in globals.css data-kpi-tone).
   const cards = [
     {
       label: "Total Revenue",
       value: formatCurrency(totals.revenue),
-      className: "border-emerald-200 bg-emerald-50 text-emerald-950",
+      tone: "success",
+      className: "",
     },
     {
       label: "Cost of Sales",
       value: formatCurrency(totals.costOfSales),
-      className: "border-sky-200 bg-sky-50 text-sky-950",
+      tone: "brand",
+      className: "",
     },
     {
       label: "Expenses",
       value: formatCurrency(totals.expenses),
-      className: "border-rose-200 bg-rose-50 text-rose-950",
+      tone: "destructive",
+      className: "",
     },
     {
       label: "Profit",
       value: formatCurrency(totals.profit),
+      tone: totals.profit >= 0 ? "success" : "destructive",
       className:
-        totals.profit >= 0
-          ? "border-teal-200 bg-teal-50 text-teal-950"
-          : "border-amber-200 bg-amber-50 text-amber-950",
+        totals.profit >= 0 ? "" : "text-destructive",
     },
     {
       label: "Inventory Cost",
       value: formatCurrency(totals.inventoryCost),
-      className: "border-indigo-200 bg-indigo-50 text-indigo-950",
+      tone: "primary",
+      className: "",
     },
     {
       label: "Inventory Retail",
       value: formatCurrency(totals.inventoryRetail),
-      className: "border-cyan-200 bg-cyan-50 text-cyan-950",
+      tone: "primary",
+      className: "",
     },
     {
       label: "Sales Records",
       value: formatNumber(totals.sales),
-      className: "border-violet-200 bg-violet-50 text-violet-950",
+      tone: "primary",
+      className: "",
     },
     {
       label: "Products",
       value: formatNumber(totals.products),
-      className: "border-lime-200 bg-lime-50 text-lime-950",
+      tone: "primary",
+      className: "",
     },
     {
       label: "Loans",
       value: formatCurrency(totals.outstanding),
+      tone: "warning",
       className:
-        totals.outstanding > 0
-          ? "border-orange-200 bg-orange-50 text-orange-950"
-          : "border-slate-200 bg-slate-50 text-slate-950",
+        totals.outstanding > 0 ? "text-warning" : "",
+    },
+    {
+      label: "Owed to Shops",
+      value: formatCurrency(totals.payables),
+      tone: "warning",
+      className: totals.payables > 0 ? "text-warning" : "",
     },
     {
       label: "Cash Payments",
       value: formatCurrency(paymentTotals.cash),
-      className: "border-green-200 bg-green-50 text-green-950",
+      tone: "info",
+      className: "",
     },
     {
       label: "Bank Payments",
       value: formatCurrency(paymentTotals.bank),
-      className: "border-blue-200 bg-blue-50 text-blue-950",
+      tone: "info",
+      className: "",
     },
     {
       label: "Mobile Money Payments",
       value: formatCurrency(paymentTotals.mobile),
-      className: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-950",
+      tone: "info",
+      className: "",
     },
   ]
 
   return (
     <div className="space-y-6">
       <IdleGuard />
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           {STORE_LABELS[currentStore]} Overview
         </p>
-        <h2 className="text-2xl font-semibold">Reports</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Reports</h2>
         <p className="text-sm text-muted-foreground">
           Reports for {STORE_LABELS[currentStore]} from {fromLabel} to{" "}
           {toLabel}.
@@ -794,13 +832,13 @@ export default async function ReportsPage({
 
       <form
         action="/reports"
-        className="grid gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm md:grid-cols-[1fr_1fr_auto_auto]"
+        className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-xs md:grid-cols-[1fr_1fr_auto_auto]"
       >
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
           From
           <Input name="from" type="date" defaultValue={range.fromInput} />
         </label>
-        <label className="grid gap-1 text-sm">
+        <label className="grid gap-1.5 text-sm font-medium text-foreground">
           To
           <Input name="to" type="date" defaultValue={range.toInput} />
         </label>
@@ -814,28 +852,31 @@ export default async function ReportsPage({
         </div>
       </form>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {cards.map((card) => (
           <div
             key={card.label}
-            className={`rounded-2xl border p-4 shadow-sm ${card.className}`}
+            data-kpi-tone={card.tone}
+            className="rounded-lg border p-4 shadow-xs"
           >
-            <p className="text-xs uppercase tracking-[0.16em] opacity-70">
+            <p className="text-sm text-muted-foreground">
               {card.label}
             </p>
-            <p className="mt-2 text-2xl font-semibold">
+            <p
+              className={`mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums ${card.className}`}
+            >
               {card.value}
             </p>
           </div>
         ))}
       </div>
 
-      <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Daily Trend
           </p>
-          <h3 className="text-lg font-semibold">
+          <h3 className="text-base font-semibold">
             Revenue, Cost &amp; Profit by Day
           </h3>
         </div>
@@ -870,12 +911,12 @@ export default async function ReportsPage({
       </section>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
               Financial Breakdown
             </p>
-            <h3 className="text-lg font-semibold">From Revenue to Profit</h3>
+            <h3 className="text-base font-semibold">From Revenue to Profit</h3>
           </div>
           <ProfitBridgeChart
             totals={{
@@ -887,12 +928,12 @@ export default async function ReportsPage({
           />
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
               Product Performance
             </p>
-            <h3 className="text-lg font-semibold">Top Products by Revenue</h3>
+            <h3 className="text-base font-semibold">Top Products by Revenue</h3>
           </div>
           <TopProductsChart
             data={netTopMovingProducts.map((product) => ({
@@ -904,12 +945,12 @@ export default async function ReportsPage({
         </section>
       </div>
 
-      <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">
             Store Summary
           </p>
-          <h3 className="text-lg font-semibold">
+          <h3 className="text-base font-semibold">
             {STORE_LABELS[currentStore]} Performance
           </h3>
         </div>
@@ -923,6 +964,7 @@ export default async function ReportsPage({
               <TableHead>Sales</TableHead>
               <TableHead>Products</TableHead>
               <TableHead>Loans</TableHead>
+              <TableHead>Owed to Shops</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -931,7 +973,7 @@ export default async function ReportsPage({
                 key={report.store}
                 className={
                   reportIndex % 2 === 1
-                    ? "bg-muted/60 hover:bg-muted/70"
+                    ? "bg-muted/30"
                     : undefined
                 }
               >
@@ -942,6 +984,7 @@ export default async function ReportsPage({
                 <TableCell>{formatNumber(report.sales)}</TableCell>
                 <TableCell>{formatNumber(report.products)}</TableCell>
                 <TableCell>{formatCurrency(report.outstanding)}</TableCell>
+                <TableCell>{formatCurrency(report.payables)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -949,12 +992,12 @@ export default async function ReportsPage({
       </section>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
               Product Performance
             </p>
-            <h3 className="text-lg font-semibold">Top Moving Products</h3>
+            <h3 className="text-base font-semibold">Top Moving Products</h3>
           </div>
           <Table>
             <TableHeader>
@@ -968,7 +1011,7 @@ export default async function ReportsPage({
             <TableBody>
               {netTopMovingProducts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground">
+                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
                     No sales movement yet.
                   </TableCell>
                 </TableRow>
@@ -978,7 +1021,7 @@ export default async function ReportsPage({
                     key={product.sku}
                     className={
                       productIndex % 2 === 1
-                        ? "bg-muted/60 hover:bg-muted/70"
+                        ? "bg-muted/30"
                         : undefined
                     }
                   >
@@ -1001,12 +1044,12 @@ export default async function ReportsPage({
           </Table>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+        <section className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-xs">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
               Sales Activity
             </p>
-            <h3 className="text-lg font-semibold">Recent Sales</h3>
+            <h3 className="text-base font-semibold">Recent Sales</h3>
           </div>
           <Table>
             <TableHeader>
@@ -1020,7 +1063,7 @@ export default async function ReportsPage({
             <TableBody>
               {recentSales.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground">
+                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
                     No sales recorded yet.
                   </TableCell>
                 </TableRow>
@@ -1030,7 +1073,7 @@ export default async function ReportsPage({
                     key={sale._id.toString()}
                     className={
                       saleIndex % 2 === 1
-                        ? "bg-muted/60 hover:bg-muted/70"
+                        ? "bg-muted/30"
                         : undefined
                     }
                   >

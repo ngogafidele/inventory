@@ -40,7 +40,8 @@ type ReturnPageSale = {
   customer?: { name?: string }
   outstanding?: { customerName?: string }
   items: Array<{
-    productId: { toString(): string }
+    source?: "stock" | "sourced"
+    productId?: { toString(): string } | null
     name: string
     sku: string
     unit?: string
@@ -151,6 +152,8 @@ export default async function ReturnsPage() {
         }
       >()
       sale.items.forEach((item) => {
+        // Items bought from another shop for the sale cannot be returned.
+        if (item.source === "sourced" || !item.productId) return
         const productId = item.productId.toString()
         const unit = item.unit ?? "pcs"
         const key = lineKey(productId, unit)

@@ -11,7 +11,8 @@ import {
 } from "@/lib/utils/units"
 
 type SaleLine = {
-  productId: { toString(): string }
+  source?: string | null
+  productId?: { toString(): string } | null
   name: string
   sku: string
   unit?: string | null
@@ -48,6 +49,9 @@ export function lineKey(productId: string, unit: string | null | undefined) {
 export function getSoldLines(items: SaleLine[]) {
   const sold = new Map<string, SoldLine>()
   items.forEach((item) => {
+    // Sourced lines were bought from another shop for the sale; they were
+    // never stock, so they cannot be returned into it.
+    if (item.source === "sourced" || !item.productId) return
     const productId = item.productId.toString()
     const unit = item.unit || "pcs"
     const key = lineKey(productId, unit)

@@ -109,24 +109,29 @@ export function CustomersSuppliersManager({
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
           Relationships
         </p>
-        <h2 className="text-2xl font-semibold">Customers / Suppliers</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Customers / Suppliers</h2>
       </div>
 
-      <div className="rounded-lg border border-border bg-muted/40 p-1">
-        <div className="grid grid-cols-2 gap-1">
+      <div
+        role="group"
+        aria-label="Directory"
+        className="inline-flex w-full rounded-md border border-border bg-muted p-1 sm:w-auto"
+      >
+        <div className="grid w-full grid-cols-2 gap-1 sm:flex">
           {tabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
+              aria-pressed={activeTab === tab.value}
               onClick={() => setActiveTab(tab.value)}
               className={cn(
-                "min-h-12 rounded-md px-4 py-3 text-base font-semibold text-muted-foreground transition hover:bg-background/70 hover:text-foreground",
+                "min-h-9 rounded-sm px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 sm:px-4",
                 activeTab === tab.value &&
-                  "bg-primary text-primary-foreground shadow-sm"
+                  "bg-card text-foreground shadow-xs ring-1 ring-border"
               )}
             >
               {tab.label}
@@ -145,70 +150,83 @@ export function CustomersSuppliersManager({
           <section
             className={cn(
               "space-y-3",
-              activeCustomer && "xl:border-r-2 xl:border-primary/60 xl:pr-4"
+              activeCustomer && "min-w-0"
             )}
           >
-            <h3 className="text-lg font-semibold">Customers</h3>
+            <h3 className="text-base font-semibold">Customers</h3>
             <Input
               aria-label="Search customers by name or phone"
               value={customerSearch}
               onChange={(event) => setCustomerSearch(event.target.value)}
               placeholder="Search by name or phone"
             />
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Sales</TableHead>
-                  <TableHead>Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {customers.length === 0 ? (
+            <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground">
-                      No customers recorded yet.
-                    </TableCell>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead className="text-right">Sales</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
                   </TableRow>
-                ) : filteredCustomers.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground">
-                      No customers match your search.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredCustomers.map((customer, customerIndex) => (
-                    <TableRow
-                      key={customer.id}
-                      className={cn(
-                        customerIndex % 2 === 1 &&
-                          "bg-muted/60 hover:bg-muted/70",
-                        activeCustomer?.id === customer.id &&
-                          "bg-primary text-primary-foreground hover:bg-primary/90"
-                      )}
-                      onClick={() => setActiveCustomerId(customer.id)}
-                    >
-                      <TableCell className="font-medium">
-                        {customer.name}
-                      </TableCell>
-                      <TableCell>{customer.phone || "-"}</TableCell>
-                      <TableCell>{customer.salesCount}</TableCell>
-                      <TableCell>
-                        {formatCurrency(customer.totalPurchases)}
+                </TableHeader>
+                <TableBody>
+                  {customers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        No customers recorded yet.
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : filteredCustomers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        No customers match your search.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredCustomers.map((customer, customerIndex) => (
+                      <TableRow
+                        key={customer.id}
+                        className={cn(
+                          "cursor-pointer",
+                          customerIndex % 2 === 1 &&
+                            "bg-muted/30",
+                          activeCustomer?.id === customer.id &&
+                            "bg-primary/10 font-medium shadow-[inset_3px_0_0_var(--brand)] hover:bg-primary/15"
+                        )}
+                        onClick={() => setActiveCustomerId(customer.id)}
+                      >
+                        <TableCell className="font-medium">
+                          {/* Keyboard users reach the row through this button
+                              (Tab, then Enter or Space); mouse users can still
+                              click anywhere on the row. */}
+                          <button
+                            type="button"
+                            aria-pressed={activeCustomer?.id === customer.id}
+                            onClick={() => setActiveCustomerId(customer.id)}
+                            className="-mx-1 rounded-sm px-1 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {customer.name}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">{customer.phone || "-"}</TableCell>
+                        <TableCell className="text-right">{customer.salesCount}</TableCell>
+                        <TableCell className="text-right">
+                          {formatCurrency(customer.totalPurchases)}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </section>
 
           {activeCustomer ? (
             <section className="space-y-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <h3 className="text-lg font-semibold">
+                  <h3 className="text-base font-semibold">
                     {activeCustomer.name}
                   </h3>
                   <p className="text-sm text-muted-foreground">
@@ -217,42 +235,44 @@ export function CustomersSuppliersManager({
                 </div>
                 <Button asChild>
                   <Link href={buildSaleHref(activeCustomer)}>
-                    <ShoppingCart className="size-4" />
+                    <ShoppingCart aria-hidden="true" className="size-4" />
                     Sell to customer
                   </Link>
                 </Button>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Items</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Total</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activeCustomer.purchases.map((purchase, purchaseIndex) => (
-                    <TableRow
-                      key={purchase._id}
-                      className={
-                        purchaseIndex % 2 === 1
-                          ? "bg-muted/60 hover:bg-muted/70"
-                          : undefined
-                      }
-                    >
-                      <TableCell>{purchase.createdAtLabel}</TableCell>
-                      <TableCell className="whitespace-normal">
-                        {purchase.items}
-                      </TableCell>
-                      <TableCell className="capitalize">
-                        {purchase.paymentStatus}
-                      </TableCell>
-                      <TableCell>{formatCurrency(purchase.totalAmount)}</TableCell>
+              <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Items</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {activeCustomer.purchases.map((purchase, purchaseIndex) => (
+                      <TableRow
+                        key={purchase._id}
+                        className={
+                          purchaseIndex % 2 === 1
+                            ? "bg-muted/30"
+                            : undefined
+                        }
+                      >
+                        <TableCell>{purchase.createdAtLabel}</TableCell>
+                        <TableCell className="whitespace-normal">
+                          {purchase.items}
+                        </TableCell>
+                        <TableCell className="capitalize text-muted-foreground">
+                          {purchase.paymentStatus}
+                        </TableCell>
+                        <TableCell className="text-right font-medium">{formatCurrency(purchase.totalAmount)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </section>
           ) : null}
         </div>
@@ -266,109 +286,124 @@ export function CustomersSuppliersManager({
           <section
             className={cn(
               "space-y-3",
-              activeSupplier && "xl:border-r-2 xl:border-primary/60 xl:pr-4"
+              activeSupplier && "min-w-0"
             )}
           >
-            <h3 className="text-lg font-semibold">Suppliers</h3>
+            <h3 className="text-base font-semibold">Suppliers</h3>
             <Input
               aria-label="Search suppliers by name or phone"
               value={supplierSearch}
               onChange={(event) => setSupplierSearch(event.target.value)}
               placeholder="Search by name or phone"
             />
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Phone</TableHead>
-                  <TableHead>Receipts</TableHead>
-                  <TableHead>Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {suppliers.length === 0 ? (
+            <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground">
-                      No suppliers recorded yet.
-                    </TableCell>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead className="text-right">Receipts</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
                   </TableRow>
-                ) : filteredSuppliers.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground">
-                      No suppliers match your search.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredSuppliers.map((supplier, supplierIndex) => (
-                    <TableRow
-                      key={supplier.id}
-                      className={cn(
-                        supplierIndex % 2 === 1 &&
-                          "bg-muted/60 hover:bg-muted/70",
-                        activeSupplier?.id === supplier.id &&
-                          "bg-primary text-primary-foreground hover:bg-primary/90"
-                      )}
-                      onClick={() => setActiveSupplierId(supplier.id)}
-                    >
-                      <TableCell className="font-medium">
-                        {supplier.name}
+                </TableHeader>
+                <TableBody>
+                  {suppliers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        No suppliers recorded yet.
                       </TableCell>
-                      <TableCell>{supplier.phone}</TableCell>
-                      <TableCell>{supplier.receiptsCount}</TableCell>
-                      <TableCell>{formatCurrency(supplier.totalSupplied)}</TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : filteredSuppliers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        No suppliers match your search.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredSuppliers.map((supplier, supplierIndex) => (
+                      <TableRow
+                        key={supplier.id}
+                        className={cn(
+                          "cursor-pointer",
+                          supplierIndex % 2 === 1 &&
+                            "bg-muted/30",
+                          activeSupplier?.id === supplier.id &&
+                            "bg-primary/10 font-medium shadow-[inset_3px_0_0_var(--brand)] hover:bg-primary/15"
+                        )}
+                        onClick={() => setActiveSupplierId(supplier.id)}
+                      >
+                        <TableCell className="font-medium">
+                          {/* Keyboard users reach the row through this button
+                              (Tab, then Enter or Space); mouse users can still
+                              click anywhere on the row. */}
+                          <button
+                            type="button"
+                            aria-pressed={activeSupplier?.id === supplier.id}
+                            onClick={() => setActiveSupplierId(supplier.id)}
+                            className="-mx-1 rounded-sm px-1 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {supplier.name}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">{supplier.phone}</TableCell>
+                        <TableCell className="text-right">{supplier.receiptsCount}</TableCell>
+                        <TableCell className="text-right">{formatCurrency(supplier.totalSupplied)}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </section>
 
           {activeSupplier ? (
             <section className="space-y-3">
               <div>
-                <h3 className="text-lg font-semibold">
+                <h3 className="text-base font-semibold">
                   {activeSupplier.name}
                 </h3>
                 <p className="text-sm text-muted-foreground">
                   {activeSupplier.phone}
                 </p>
               </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Product</TableHead>
-                    <TableHead>Quantity</TableHead>
-                    <TableHead>Unit Cost</TableHead>
-                    <TableHead>Total</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {activeSupplier.receipts.map((receipt, receiptIndex) => (
-                    <TableRow
-                      key={receipt._id}
-                      className={
-                        receiptIndex % 2 === 1
-                          ? "bg-muted/60 hover:bg-muted/70"
-                          : undefined
-                      }
-                    >
-                      <TableCell>{receipt.receivedAtLabel}</TableCell>
-                      <TableCell>
-                        <p className="font-medium">{receipt.productName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {receipt.sku}
-                        </p>
-                      </TableCell>
-                      <TableCell>
-                        {receipt.quantity} {receipt.unit}
-                      </TableCell>
-                      <TableCell>{formatCurrency(receipt.unitCost)}</TableCell>
-                      <TableCell>{formatCurrency(receipt.totalCost)}</TableCell>
+              <div className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Product</TableHead>
+                      <TableHead className="text-right">Quantity</TableHead>
+                      <TableHead className="text-right">Unit Cost</TableHead>
+                      <TableHead className="text-right">Total</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {activeSupplier.receipts.map((receipt, receiptIndex) => (
+                      <TableRow
+                        key={receipt._id}
+                        className={
+                          receiptIndex % 2 === 1
+                            ? "bg-muted/30"
+                            : undefined
+                        }
+                      >
+                        <TableCell>{receipt.receivedAtLabel}</TableCell>
+                        <TableCell>
+                          <p className="font-medium">{receipt.productName}</p>
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {receipt.sku}
+                          </p>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {receipt.quantity} {receipt.unit}
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">{formatCurrency(receipt.unitCost)}</TableCell>
+                        <TableCell className="text-right font-medium">{formatCurrency(receipt.totalCost)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             </section>
           ) : null}
         </div>
