@@ -1,96 +1,103 @@
-# Memory — Presentation-only UI redesign + sales serialization fix
+# Memory — Loans fixes, customer payments, dark sidebar, docs refresh
 
-Last updated: 2026-11-30
+Last updated: 2026-12-06
+
+Everything below is **uncommitted** on branch `local` (the user commits
+themselves; never run git commit). Never run against a real MongoDB or checked
+in a browser.
 
 ## What was built
 
-**UI redesign (ui-ux-pro-max), presentation only. All uncommitted on branch `local`.**
-- `design-system/MASTER.md`: design system and source of truth (tokens, type, spacing, components, a11y rules). Visual reference page: https://claude.ai/artifact/6FPhT8vLX5uLL55oBvb8v9 (private artifact, kept in sync with MASTER.md).
-- `app/globals.css`:
-  - New light palette (navy primary kept). New tokens `--brand`, `--brand-foreground`, `--info`, and a shadow scale.
-  - `--font-sans` fixed to point at Geist (it referred to itself).
-  - Dark tokens kept under `.dark`, opt-in.
-  - Reduced-motion rule; background gradients removed.
-  - Rules in `@layer components`:
-    - `[data-slot="table-container"]`: horizontal scroll-shadow cue on every table.
-    - `[data-sticky-col]`: pinned first column with opaque row tints.
-    - `[data-kpi-tone=...]`: tinted KPI cards at 12% (20% for brand orange), 30% border, `[data-kpi-icon]` tile.
-- `components/ui/*`: button (sizes up one step, flat, focus ring with offset, destructive tinted at rest and solid inside `DialogFooter` via `in-data-[slot=dialog-footer]`), input/select (`font-normal`, `bg-card`, 44px on touch), dialog (50% overlay, `dvh` cap, `sm:max-w-md` default), table (muted header, `tabular-nums`, `px-3`), skeleton.
-- Shell: `components/layout/app-shell.tsx` (skip link, `main#main`, flat header), `layout/sidebar.tsx` (full-height column, `aria-current`, `sidebar-ring` active bar, mobile horizontal strip; sticky from `lg` only), `loan-notifications.tsx`, `store-switcher.tsx`, `auth/logout-button.tsx`.
-- Every feature screen restyled: dashboard, reports, products, sales, returns, loans (outstanding), expenses, invoices (4 lists and tabs), customers/suppliers, users, alerts, stock adjustments, financial statements, product monitor dialog, login, setup-admin, reset-password, verify, and all skeletons. This covered:
-  - tables wrapped in `rounded-lg border bg-card shadow-xs` cards
-  - status pills (tint + `ring-inset` + icon)
-  - right-aligned numbers and monospace SKUs and document numbers
-  - labels as `grid gap-1.5 text-sm font-medium`
-  - `aria-label` / `sr-only` on icon-only buttons and placeholder-only inputs
-  - `inputMode="tel"` on phone fields
-  - `role="alert"` / `role="status"` on messages
-- Pinned first column (`data-sticky-col`) on the Products, Sales and Loans main tables. On phones the pinned cell also shows the customer name (Sales/Loans).
-- KPI cards on the dashboard (`dashboard-stats.tsx`) and reports (`app/(dashboard)/reports/page.tsx`) are tinted by group via `data-kpi-tone`: primary = inventory/activity, success = money in, info = payments, brand = cost of goods, destructive = money out/loss, warning = credit. Profit switches by sign.
+**Loan bug fixes (logic, approved by user)**
+- `app/api/sales/[id]/route.ts` (PUT): when an edit moves a loan from unpaid
+  to paid, the remainder is pushed as a dated payment ("Loan settled"), so it
+  reaches Cash & Bank and leaves Accounts Receivable. Only on that transition
+  (`statusAtRead === "unpaid"`). Inside the transaction it re-reads the sale and
+  refuses the edit if `payments` length or `paymentStatus` changed since read.
+- `app/api/sales/[id]/payments/route.ts`: optimistic guard. The write filters on
+  the payments count (`$size`, or `payments.0` missing) and the stored
+  `remainingBalance`; mismatch → 409 "refresh and try again".
+- `app/api/sales/[id]/restore/route.ts`: calls `reconcileLoanAfterReturn` after
+  restoring (returns were hard-deleted on delete, so balance = total − payments).
+- `lib/db/loan-reconciliation.ts`: when a loan reopens without `outstanding`,
+  rebuild it from `sale.customer`, else the invoice's customer, else
+  `Unknown customer (sale <last6>)` (never a shared placeholder). No due date.
 
-**Bug fix (logic, separate from the redesign):** `app/(dashboard)/sales/page.tsx`. `serializeSale` spread `...sale`, which leaked `payments[].receivedBy` (an ObjectId) to a Client Component and crashed `/sales` once any sale had a payment. It now maps `payments` and `deletedBy` to plain values.
+**Customer payment (one payment across many loans) — new feature**
+- `lib/utils/loan-allocation.ts`: shared pure logic — `sortLoansOldestFirst`
+  (due date asc, undated last, then createdAt, then id), `allocateOldestFirst`,
+  `totalOwed`, `customerKey` (trimmed lowercase name + trimmed phone).
+- `app/api/loans/customer-payments/route.ts` (POST, any logged-in user): loads
+  all open loans of the store in a transaction, filters by `customerKey`,
+  requires `saleIds` + `expectedTotal` to match the preview (else 409), refuses
+  amount > owed or ≤ 0 after rounding, writes each share with the same guard as
+  single payments, marks settled invoices paid.
+- `lib/db/models/Sale.ts`: `batchId` (string) on loan payments; shares note
+  "Part of X paid over N sales".
+- `components/outstanding/customer-search-select.tsx`: combobox (name or phone,
+  ignores case/spaces/dashes, arrow keys/Enter/Escape, ARIA combobox).
+- `components/outstanding/outstanding-manager.tsx`: "Customer payment" button +
+  dialog with live split preview; restore handler uses server balances and drops
+  a loan restored as paid.
+- `tests/loan-allocation.test.mjs` (6 tests).
+
+**Dark sidebar (presentation only)**
+- `app/globals.css` light `:root`: `--sidebar: var(--primary)` (button navy),
+  `--sidebar-ring`/`--sidebar-primary: var(--brand)` (#f08010), accent
+  `#123a78`, border `#1d3f73`, new token `--sidebar-muted-foreground: #b4c0d4`
+  (also added to `.dark` and `@theme`).
+- `components/layout/sidebar.tsx`: uses `sidebar-*` text tokens + `scheme-dark`.
+- `design-system/MASTER.md` Sidebar section has the token table.
+
+**Docs**: `DOCUMENT.md` and `README.md` fully refreshed and verified against
+code (roles, step-up auth, receipts, delivery notes, financial statements,
+customers/suppliers, alerts, users, documents table, persistence, directories).
 
 ## Decisions made
-- Redesign rule: only classes, markup, labels, aria/data attributes and tokens change. Never logic, data, role checks, field names or `"use client"`. Logic ideas go on the "suggested logic changes" list for the user to decide. This is also written into CLAUDE.md "UI work rules".
-- User approved Option A scope: feature `*-manager.tsx` files, `components/layout`, skeletons, auth pages and `loading.tsx` are in scope (the originally listed `components/tables` and `components/forms` are unused).
-- Brand kept: navy `#002050`, orange `#f08010` (non-text only). The generator's slate/green palette was rejected.
-- **Light is the default**; dark only via a `.dark` class, which nothing sets yet. Do not switch to `prefers-color-scheme`.
-- Contrast-driven token values; do not revert:
-  - success `#0d7350`
-  - warning `#935600`
-  - destructive `#c42121`
-  - info `#1c5cab`
-  - input border `#7b889b`
-  - ring `#c2620a`
-  - `--accent` = light navy tint (hover surface), not orange
-- Destructive buttons are tinted in table rows (12 call sites) and solid in dialog footers.
-- KPI cards: the user wants coloured backgrounds, tinted by meaning, not per-card rainbow.
-- Tailwind v4 has no `tailwind.config`; tokens live in `globals.css`. Custom `@layer components` rules lose to utilities, so tinted elements must not also carry `bg-card` / `border-border`.
+- Customer payment: oldest due date first; overpayment refused (no customer
+  credit ledger exists); counts all of the customer's active loans regardless of
+  page filters; each share stored as an ordinary payment so reports need no change.
+- A customer is identified only by name + phone text (no customer entity).
+- Sidebar background = the primary-button navy. User tried near-black `#0a1220`
+  and rejected it; also wants only colours already on the site.
+- Deleting a loan still hard-deletes its returns (kept; changing it touches every
+  report). Restored loans recompute balance without them.
+- Unused `PATCH /api/sales/[id]` (settle) left as is; it has the same
+  concurrency gap as the old payments route but nothing calls it.
 
 ## Problems solved
-- KPI tints at 6% were invisible (card vs page contrast 1.00–1.06). 12% is visible and keeps text ≥4.59:1.
-- `max-width` is ignored on `<td>`. The pinned column width cap uses an inner `<div className="w-32 … sm:w-auto">`.
-- Line endings: the working copy is CRLF (git autocrlf). Perl/Python edits that insert `\n` must normalise to CRLF. `components/tables/*` and `components/forms/*` were already mixed in HEAD; leave them.
-- Contrast checks were done with small Python scripts (WCAG luminance plus `color-mix` simulation). Rerun one if tokens change.
-
-## Session 2026-11-30 (approved logic changes, uncommitted)
-- Fixed the 4 react-hooks lint errors (expenses `now` via useState, returns pagination uses safeCurrentPage, product-search-select derives input value, product-monitor-dialog tags results by product object). `app/` + `components/` lint: 0 errors.
-- Products table: "Out of stock" red pill at qty <= 0.
-- Sidebar: "Menu" + "Admin" sections (Admin = Users, Stock Adjustments, Visual/Financial Reports).
-- Customers/Suppliers rows: name is a button (Tab + Enter/Space), aria-pressed.
-- New `components/ui/field-error.tsx` (FieldError, RequiredMark). Per-field errors + required * in Expenses, Stock Adjustments, Users, Loans payment, Products (form + Receive), Sales customer name/phone (required only when unpaid), Returns sale select. Pattern: `errorField` state + `showFieldError`; general alert hidden when errorField set. Line-item errors stay general.
-- Unused-file deletion NOT done (blocked by permission classifier); user to run it.
-- User declined: theme toggle, build investigation. Browser checks skipped. User commits themselves.
+- Code review (`/code-review`) found 6 issues in this session's work; all fixed:
+  edit settling an already-paid loan created cash "today"; edit/payment race
+  double-counted; server vs client customer grouping mismatch (old phones with
+  stray spaces → permanent 409); shared "Unknown customer" merging; restored
+  loan shown though paid; amount rounding to 0 reported success.
+- Earliest sales code didn't trim phones, so match customers with `customerKey`
+  in JS, not a Mongo equality/regex.
+- Managers differ from staff only by editing invoices/proformas/delivery notes
+  (UI `canManageInvoices`; the API itself allows any user).
 
 ## Current state
-- All redesign steps (a–g), the pinned columns and scroll cue, tinted KPI cards, and the sales fix are applied. **Nothing is committed.**
-- `npx tsc --noEmit` reports 21 errors (pre-existing, mostly in `app/api` and recharts formatter types). They are masked by `typescript.ignoreBuildErrors: true`.
-- `node --test tests/` passes 16/16.
-- ESLint: 4 pre-existing react-hooks errors (`expenses-manager:106`, `product-monitor-dialog:195`, `product-search-select:56`, `returns-manager:108`).
-- `npm run build`: CSS and code compile, then prerender fails with the Next "Expected workStore to be initialized" invariant. This was pre-existing before the redesign; suspected Node v26.13.1 being too new.
-- **Never visually verified in a browser.** KPI tints at 12% confirmed visible by the user on 2026-11-30.
+- `npx tsc --noEmit`: 21 errors, all pre-existing (masked by
+  `ignoreBuildErrors`). ESLint: 0 errors. `node --test tests/`: 33/33 pass.
+- `npm run build` still fails at prerender ("workStore" invariant), pre-existing,
+  suspected Node v26.13.1.
+- Nothing browser-tested: customer payment dialog, combobox inside the dialog
+  (dropdown is absolute inside a scrolling dialog), dark sidebar.
 
 ## Next session starts with
-1. Ask the user whether the KPI card tints are now visible after a hard refresh or dev-server restart. If not, inspect for the `data-kpi-tone` attribute and the `color-mix` rule.
-2. Have the user browser-test:
-   - the solid-red dialog Delete button (unverified Tailwind `in-data-[…]` variant)
-   - the header wrap at 768–1024px
-   - the Products/Sales/Loans tables on a phone (pinned column, scroll shadow)
-   - row density with the 32px `sm` buttons
-3. Do NOT commit: the user commits the redesign themselves. Browser checks 2–5 skipped by user on 2026-11-30.
+1. Ask the user whether they browser-tested the customer payment dialog and the
+   dark sidebar; fix anything they report.
+2. Offer the read-only script listing loans already marked Paid via Edit before
+   2026-12-06 (they have `wasLoan: true`, `paymentStatus: "paid"`, and
+   `amountPaid` > sum of `payments[]`). Those are missing from Cash & Bank and
+   stuck in Accounts Receivable. User has not answered yet.
 
 ## Open questions
-Suggested logic changes, awaiting the user's decision:
-- light/dark theme toggle
-- "Admin" heading in the sidebar
-- delete unused files: `components/tables/*`, `components/forms/*`, `dashboard/recent-sales`, `dashboard/chart-components`, `ui/data-table`, `navigation/sidebar`, `invoices/invoices-manager`
-- per-field form errors and required `*` markers
-- "Out of stock" label in the products table (it shows "Low" at qty 0)
-- keyboard-selectable customer/supplier rows
-- fix the 4 react-hooks lint errors
-- investigate the build failure (try Node 22 LTS)
-
-Other open items:
-- Optional phone card layout for Products/Sales if the pinned column isn't enough.
-- Expenses/Loans summary `StatsCard`s are still neutral (the user only asked for dashboard and reports to be tinted).
-- Carried from July and still open: remove `ignoreBuildErrors` and clear the 21 type errors; dashboard "today" returns/payments still use the return date rather than the sale date (only reports were switched).
+- Repair or just list the historic Edit-settled loans (pending user decision)?
+- Delete-loan dialog doesn't warn that returns are permanently removed — change
+  the wording? (UI text; user to decide.)
+- The design-system visual reference artifact on claude.ai still shows the old
+  light sidebar; update it?
+- Earlier open item still pending: deleting unused files (`components/tables`,
+  `components/forms`, `recent-sales`, `chart-components`, `ui/data-table`,
+  `navigation/sidebar`, `invoices/invoices-manager`), which the user runs themselves.

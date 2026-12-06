@@ -3,7 +3,14 @@
 // Manages receivable searches, settlements, statements, and admin corrections.
 import { Fragment, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
-import { CreditCard, Download, RotateCcw, Search, Trash2 } from "lucide-react"
+import {
+  CreditCard,
+  Download,
+  RotateCcw,
+  Search,
+  Trash2,
+  Wallet,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,6 +31,7 @@ import {
 } from "@/components/ui/select"
 import { PasswordConfirmDialog } from "@/components/auth/password-confirm-dialog"
 import { StatsCard } from "@/components/dashboard/stats-card"
+import { CustomerSearchSelect } from "@/components/outstanding/customer-search-select"
 import {
   Table,
   TableBody,
@@ -34,6 +42,14 @@ import {
 } from "@/components/ui/table"
 import { formatCurrency } from "@/lib/utils/format"
 import { formatInKigali, formatKigaliDateInput } from "@/lib/utils/time"
+import {
+  allocateOldestFirst,
+  customerKey,
+  roundMoney,
+  sortLoansOldestFirst,
+  totalOwed,
+  type AllocatableLoan,
+} from "@/lib/utils/loan-allocation"
 
 type OutstandingItem = {
   name: string
@@ -85,10 +101,6 @@ function normalizeSearchText(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "")
 }
 
-function roundMoney(value: number) {
-  return Math.round(value * 100) / 100
-}
-
 function getAmountPaid(sale: OutstandingSale) {
   if (typeof sale.amountPaid === "number") return roundMoney(sale.amountPaid)
   return roundMoney(
@@ -106,6 +118,15 @@ function getRemainingBalance(sale: OutstandingSale) {
 function getPaymentMethodLabel(value: "cash" | "bank" | "mobile") {
   if (value === "mobile") return "Mobile Money"
   return value.charAt(0).toUpperCase() + value.slice(1)
+}
+
+function toAllocatableLoans(sales: OutstandingSale[]): AllocatableLoan[] {
+  return sales.map((sale) => ({
+    id: sale._id,
+    dueDate: sale.outstanding?.paymentDate ?? null,
+    createdAt: sale.createdAt ?? null,
+    remainingBalance: getRemainingBalance(sale),
+  }))
 }
 
 // The header badge fetches independently, so mutations trigger its refresh.
@@ -152,6 +173,184 @@ export function OutstandingManager({
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "bank" | "mobile"
   >("cash")
+
+  // One payment from a customer, split across their loans oldest due first.
+  const [customerPaymentOpen, setCustomerPaymentOpen] = useState(false)
+  const [customerPaymentKey, setCustomerPaymentKey] = useState("")
+  const [customerPaymentAmount, setCustomerPaymentAmount] = useState("")
+  const [customerPaymentMethod, setCustomerPaymentMethod] = useState<
+    "cash" | "bank" | "mobile"
+  >("cash")
+  const [customerPaymentNotes, setCustomerPaymentNotes] = useState("")
+  const [customerPaymentSaving, setCustomerPaymentSaving] = useState(false)
+  const [customerPaymentError, setCustomerPaymentError] = useState<
+    string | null
+  >(null)
+  const [customerPaymentAmountError, setCustomerPaymentAmountError] = useState<
+    string | null
+  >(null)
+  const [customerPaymentCustomerError, setCustomerPaymentCustomerError] =
+    useState<string | null>(null)
+
+  // Every active loan counts, whatever the search or date filters show, so a
+  // payment covers everything the customer owes.
+  const customers = useMemo(() => {
+    const groups = new Map<
+      string,
+      { key: string; name: string; phone: string; loans: OutstandingSale[] }
+    >()
+    sales.forEach((sale) => {
+      const name = sale.outstanding?.customerName?.trim() ?? ""
+      const phone = sale.outstanding?.customerPhone?.trim() ?? ""
+      if (!name) return
+      const key = customerKey(name, phone)
+      const group = groups.get(key)
+      if (group) {
+        group.loans.push(sale)
+      } else {
+        groups.set(key, { key, name, phone, loans: [sale] })
+      }
+    })
+    return Array.from(groups.values())
+      .map((group) => ({
+        ...group,
+        owed: totalOwed(toAllocatableLoans(group.loans)),
+      }))
+      .filter((group) => group.owed > 0)
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [sales])
+
+  const customerOptions = useMemo(
+    () =>
+      customers.map((customer) => ({
+        key: customer.key,
+        name: customer.name,
+        phone: customer.phone,
+        owed: customer.owed,
+        loanCount: customer.loans.length,
+      })),
+    [customers]
+  )
+
+  const selectedCustomer =
+    customers.find((customer) => customer.key === customerPaymentKey) ?? null
+
+  const customerPaymentPreview = useMemo(() => {
+    if (!selectedCustomer) return []
+    const amount = roundMoney(Number(customerPaymentAmount))
+    const loans = toAllocatableLoans(selectedCustomer.loans)
+    const allocations =
+      Number.isFinite(amount) && amount > 0 && amount <= selectedCustomer.owed
+        ? allocateOldestFirst(loans, amount)
+        : []
+    const byId = new Map(allocations.map((entry) => [entry.id, entry]))
+    const saleById = new Map(selectedCustomer.loans.map((sale) => [sale._id, sale]))
+    return sortLoansOldestFirst(loans).map((loan) => ({
+      sale: saleById.get(loan.id)!,
+      remainingBefore: roundMoney(loan.remainingBalance),
+      pays: byId.get(loan.id)?.amount ?? 0,
+      remainingAfter:
+        byId.get(loan.id)?.remainingAfter ?? roundMoney(loan.remainingBalance),
+    }))
+  }, [selectedCustomer, customerPaymentAmount])
+
+  const selectCustomerForPayment = (key: string) => {
+    const customer = customers.find((item) => item.key === key)
+    setCustomerPaymentKey(key)
+    setCustomerPaymentAmount(customer ? String(customer.owed) : "")
+    setCustomerPaymentAmountError(null)
+    setCustomerPaymentCustomerError(null)
+    setCustomerPaymentError(null)
+  }
+
+  const openCustomerPaymentDialog = () => {
+    // When the search already narrows the list to one customer, start there.
+    const visibleKeys = new Set(
+      filteredSales.map((sale) =>
+        customerKey(sale.outstanding?.customerName, sale.outstanding?.customerPhone)
+      )
+    )
+    const onlyKey = visibleKeys.size === 1 ? [...visibleKeys][0] : ""
+    const startKey = customers.some((customer) => customer.key === onlyKey)
+      ? onlyKey
+      : ""
+    selectCustomerForPayment(startKey)
+    setCustomerPaymentMethod("cash")
+    setCustomerPaymentNotes("")
+    setCustomerPaymentOpen(true)
+  }
+
+  const recordCustomerPayment = async () => {
+    if (!selectedCustomer) {
+      setCustomerPaymentCustomerError(
+        "Type a customer name or phone number, then pick the customer."
+      )
+      return
+    }
+    setCustomerPaymentError(null)
+    setCustomerPaymentAmountError(null)
+
+    const amount = roundMoney(Number(customerPaymentAmount))
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setCustomerPaymentAmountError("Enter a payment amount greater than zero.")
+      return
+    }
+    if (amount > selectedCustomer.owed) {
+      setCustomerPaymentAmountError(
+        `Payment cannot be more than the ${formatCurrency(selectedCustomer.owed)} this customer owes.`
+      )
+      return
+    }
+
+    setCustomerPaymentSaving(true)
+    try {
+      const response = await fetch("/api/loans/customer-payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: selectedCustomer.name,
+          customerPhone: selectedCustomer.phone || undefined,
+          amount,
+          paymentMethod: customerPaymentMethod,
+          notes: customerPaymentNotes,
+          saleIds: selectedCustomer.loans.map((sale) => sale._id),
+          expectedTotal: selectedCustomer.owed,
+        }),
+      })
+      const body = await response.json().catch(() => null)
+
+      if (!response.ok || !body?.success) {
+        setCustomerPaymentError(body?.error ?? "Failed to record payment.")
+        return
+      }
+
+      const updated = new Map(
+        ((body.data ?? []) as OutstandingSale[]).map((sale) => [sale._id, sale])
+      )
+      setSales((current) =>
+        current.flatMap((sale) => {
+          const next = updated.get(sale._id)
+          if (!next) return [sale]
+          if (next.paymentStatus === "paid") return []
+          return [
+            {
+              ...sale,
+              amountPaid: next.amountPaid,
+              remainingBalance: next.remainingBalance,
+              payments: next.payments,
+            },
+          ]
+        })
+      )
+      setCustomerPaymentOpen(false)
+      refreshLoanNotifications()
+      router.refresh()
+    } catch {
+      setCustomerPaymentError("Failed to record payment.")
+    } finally {
+      setCustomerPaymentSaving(false)
+    }
+  }
 
   const matchesFilters = (sale: OutstandingSale, query: string, normalizedQuery: string) => {
     const saleDate = sale.createdAt ? formatKigaliDateInput(sale.createdAt) : ""
@@ -367,13 +566,24 @@ export function OutstandingManager({
 
       const { deletedByName: _deletedByName, deletedAtLabel: _deletedAtLabel, ...restored } =
         sale
+      // Restoring recomputes the balance (the sale's returns were erased when
+      // it was deleted), so take the amounts from the server, not the old row.
+      const saved = body.data as Partial<OutstandingSale> | undefined
       setDeletedSales((current) =>
         current.filter((item) => item._id !== sale._id)
       )
-      setSales((current) => [restored, ...current])
       setRestoreTarget(null)
       refreshLoanNotifications()
       router.refresh()
+      // The recomputed balance can come back settled; then it is no loan.
+      if (saved?.paymentStatus === "paid") return
+      if (typeof saved?.amountPaid === "number") {
+        restored.amountPaid = saved.amountPaid
+      }
+      if (typeof saved?.remainingBalance === "number") {
+        restored.remainingBalance = saved.remainingBalance
+      }
+      setSales((current) => [restored, ...current])
     } catch {
       setRestoreError("Failed to restore loan.")
     } finally {
@@ -445,6 +655,15 @@ export function OutstandingManager({
             Clear dates
           </Button>
         ) : null}
+        <Button
+          type="button"
+          className="sm:ml-auto"
+          onClick={openCustomerPaymentDialog}
+          disabled={customers.length === 0}
+        >
+          <Wallet className="size-4" />
+          Customer payment
+        </Button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -803,6 +1022,197 @@ export function OutstandingManager({
               disabled={updatingId !== null}
             >
               {updatingId ? "Recording..." : "Record Payment"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={customerPaymentOpen}
+        onOpenChange={(open) => {
+          if (!open && !customerPaymentSaving) {
+            setCustomerPaymentOpen(false)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Record customer payment</DialogTitle>
+            <DialogDescription>
+              One payment that covers several loans. It pays the loan with the
+              oldest due date first, then the next, until the money runs out.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid gap-1.5 text-sm font-medium text-foreground">
+              <label htmlFor="customer-payment-customer">
+                Customer
+                <RequiredMark />
+              </label>
+              <CustomerSearchSelect
+                id="customer-payment-customer"
+                customers={customerOptions}
+                value={customerPaymentKey}
+                onValueChange={selectCustomerForPayment}
+                invalid={customerPaymentCustomerError ? true : undefined}
+                describedBy={
+                  customerPaymentCustomerError
+                    ? "customer-payment-customer-error"
+                    : undefined
+                }
+              />
+              <FieldError
+                id="customer-payment-customer-error"
+                message={customerPaymentCustomerError}
+              />
+            </div>
+
+            {selectedCustomer ? (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Loans
+                    </p>
+                    <p className="font-semibold">
+                      {selectedCustomer.loans.length}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Total owed
+                    </p>
+                    <p className="font-semibold">
+                      {formatCurrency(selectedCustomer.owed)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    <span>
+                      Amount paid
+                      <RequiredMark />
+                    </span>
+                    <Input
+                      aria-invalid={customerPaymentAmountError ? true : undefined}
+                      aria-describedby={
+                        customerPaymentAmountError
+                          ? "customer-payment-amount-error"
+                          : undefined
+                      }
+                      aria-required="true"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={customerPaymentAmount}
+                      onChange={(event) => {
+                        setCustomerPaymentAmount(event.target.value)
+                        setCustomerPaymentAmountError(null)
+                      }}
+                    />
+                    <FieldError
+                      id="customer-payment-amount-error"
+                      message={customerPaymentAmountError}
+                    />
+                  </label>
+                  <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                    Payment method
+                    <Select
+                      value={customerPaymentMethod}
+                      onValueChange={(value) =>
+                        setCustomerPaymentMethod(
+                          value as "cash" | "bank" | "mobile"
+                        )
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select method" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="cash">Cash</SelectItem>
+                        <SelectItem value="bank">Bank</SelectItem>
+                        <SelectItem value="mobile">Mobile Money</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </label>
+                </div>
+
+                <label className="grid gap-1.5 text-sm font-medium text-foreground">
+                  Notes
+                  <Input
+                    value={customerPaymentNotes}
+                    onChange={(event) =>
+                      setCustomerPaymentNotes(event.target.value)
+                    }
+                    placeholder="Optional note"
+                  />
+                </label>
+
+                <div className="overflow-hidden rounded-md border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Sale Date</TableHead>
+                        <TableHead>Due Date</TableHead>
+                        <TableHead className="text-right">Owed</TableHead>
+                        <TableHead className="text-right">Pays</TableHead>
+                        <TableHead className="text-right">Left</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {customerPaymentPreview.map((row) => (
+                        <TableRow key={row.sale._id}>
+                          <TableCell>{row.sale.createdAtLabel ?? "-"}</TableCell>
+                          <TableCell>
+                            {row.sale.outstanding?.paymentDate
+                              ? formatInKigali(row.sale.outstanding.paymentDate, {
+                                  year: "numeric",
+                                  month: "short",
+                                  day: "2-digit",
+                                })
+                              : "-"}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {formatCurrency(row.remainingBefore)}
+                          </TableCell>
+                          <TableCell className="text-right text-success">
+                            {row.pays > 0 ? formatCurrency(row.pays) : "-"}
+                          </TableCell>
+                          <TableCell className="text-right font-semibold">
+                            {row.remainingAfter === 0
+                              ? "Settled"
+                              : formatCurrency(row.remainingAfter)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            ) : null}
+
+            {customerPaymentError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {customerPaymentError}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCustomerPaymentOpen(false)}
+              disabled={customerPaymentSaving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={recordCustomerPayment}
+              disabled={customerPaymentSaving || !selectedCustomer}
+            >
+              {customerPaymentSaving ? "Recording..." : "Record Payment"}
             </Button>
           </DialogFooter>
         </DialogContent>

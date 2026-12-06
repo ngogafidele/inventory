@@ -20,6 +20,12 @@ type SaleForLoanReconciliation = {
 }
 
 type LoanSaleDocument = SaleForLoanReconciliation & {
+  outstanding?: {
+    customerName: string
+    customerPhone?: string
+    paymentDate?: Date
+  } | null
+  customer?: { name?: string | null; phone?: string | null } | null
   paymentMethod?: "cash" | "bank" | "mobile"
   save(options?: { session?: ClientSession }): Promise<unknown>
 }
@@ -98,6 +104,32 @@ export async function reconcileLoanAfterReturn(
     roundMoney(sale.totalAmount - amountPaid - returnCredit)
   )
   const paymentStatus = remainingBalance === 0 ? "paid" : "unpaid"
+
+  // Settling a loan moves its customer to `customer` and drops `outstanding`.
+  // If the balance reopens (a return deleted, a deleted sale restored without
+  // its returns), the Loans page needs the customer back. The original due
+  // date is gone, so the reopened loan has none until someone edits the sale.
+  if (paymentStatus === "unpaid" && !sale.outstanding) {
+    let name = sale.customer?.name?.trim() ?? ""
+    let phone = sale.customer?.phone?.trim() ?? ""
+    if (!name) {
+      // Older settled loans may have lost their customer; the invoice keeps it.
+      const invoiceQuery = Invoice.findOne({ saleId: sale._id, store } as never)
+        .select("customerName customerPhone")
+        .lean<{ customerName?: string; customerPhone?: string } | null>()
+      if (session) invoiceQuery.session(session)
+      const invoice = await invoiceQuery
+      name = invoice?.customerName?.trim() ?? ""
+      phone = phone || (invoice?.customerPhone?.trim() ?? "")
+    }
+    sale.outstanding = {
+      // Never one shared placeholder: the customer payment screen groups by
+      // name, and must not merge unrelated people's loans into one customer.
+      customerName:
+        name || `Unknown customer (sale ${sale._id.toString().slice(-6)})`,
+      customerPhone: phone || undefined,
+    }
+  }
 
   sale.wasLoan = true
   sale.amountPaid = amountPaid

@@ -11,6 +11,7 @@ import { syncLowStockAlert } from "@/lib/db/alerts"
 import { lineBaseQuantity } from "@/lib/utils/units"
 import { stockLinesOf } from "@/lib/db/sale-items"
 import { setSalePayablesDeleted } from "@/lib/db/supplier-payables"
+import { reconcileLoanAfterReturn } from "@/lib/db/loan-reconciliation"
 
 type SaleItemForRestore = {
   productId: { toString(): string }
@@ -164,6 +165,11 @@ export async function POST(
           { store, saleId: sale._id, deletedAt: null, deletedBy: null },
           dbSession
         )
+        // Deleting the sale erased its returns for good, and the stock taken
+        // above is the full original quantity. A loan's stored balance still
+        // subtracts those erased returns, so recompute it from what remains:
+        // total less payments. A settled loan can reopen here.
+        await reconcileLoanAfterReturn(sale._id, store, dbSession)
       })
     } finally {
       await dbSession.endSession()

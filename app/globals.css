@@ -22,6 +22,7 @@
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
   --color-sidebar: var(--sidebar);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
@@ -96,14 +97,18 @@
   --chart-4: #0d7350;
   --chart-5: #8b97a8;
   --radius: 0.5rem;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0f172a;
-  --sidebar-primary: #002050;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e9eef6;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-border: #dde3ec;
-  --sidebar-ring: #c2620a;
+  /* The sidebar is dark in both themes: the same navy as the primary
+     buttons (linked to --primary), plus the site orange. Contrast against
+     navy #002050. */
+  --sidebar: var(--primary);
+  --sidebar-foreground: #ffffff; /* 15.9:1 */
+  --sidebar-muted-foreground: #b4c0d4; /* inactive items, 8.6:1; 6.8:1 on hover */
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: #002050;
+  --sidebar-accent: #123a78; /* active item, white text 11.0:1 */
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1d3f73;
+  --sidebar-ring: var(--brand); /* site orange: active bar + focus, 4.1:1 on accent, 5.9:1 on navy */
   /* Chart series colors validated for CVD separation and 3:1 contrast on the light card surface. */
   --viz-revenue: #1c5cab;
   --viz-cost: #eb6834;
@@ -145,6 +150,7 @@
   --chart-5: #9aa7ba;
   --sidebar: #101b2e;
   --sidebar-foreground: #e7ecf3;
+  --sidebar-muted-foreground: #9aa7ba;
   --sidebar-primary: #f59a3c;
   --sidebar-primary-foreground: #0a1220;
   --sidebar-accent: #1a2a44;

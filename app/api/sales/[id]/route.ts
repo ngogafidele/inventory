@@ -468,11 +468,33 @@ export async function PUT(
       }))
       .filter((entry) => entry.change !== 0)
 
+    // What the sale looked like when read, before this edit changes anything.
+    const paymentsCountAtRead = sale.payments?.length ?? 0
+    const statusAtRead = sale.paymentStatus
+
     // Keep the sale, linked invoice, and inventory correction atomic.
     const db = await connectToDatabase()
     const dbSession = await db.startSession()
     try {
       await dbSession.withTransaction(async () => {
+        // The sale was read before this transaction. A loan payment recorded
+        // since then would be missed below (and counted twice by the
+        // settlement payment), so refuse the edit if the stored payments or
+        // status no longer match what was read.
+        const current = await Sale.findOne({ _id: sale._id, store })
+          .select("payments paymentStatus")
+          .session(dbSession)
+          .lean<{ payments?: unknown[]; paymentStatus?: string } | null>()
+        if (
+          !current ||
+          (current.payments?.length ?? 0) !== paymentsCountAtRead ||
+          current.paymentStatus !== statusAtRead
+        ) {
+          throw new Error(
+            "A payment was recorded on this sale while it was being edited. Refresh the page and try again."
+          )
+        }
+
         await applyStockChanges(stockChanges, store, dbSession)
 
         sale.items = saleItems
@@ -487,6 +509,29 @@ export async function PUT(
         const returnAdjustedTotal = Math.max(0, totalAmount - returnCredit)
         if (paymentStatus === "unpaid" && amountPaid > returnAdjustedTotal) {
           throw new Error("Existing payments exceed the updated sale total.")
+        }
+        // A loan's cash is counted only from its dated payments, so a loan
+        // marked paid here must record what it collects, the same way the
+        // settle route does. Without it the money never reaches Cash & Bank
+        // and the sale stays in Accounts Receivable. Only when this edit is
+        // what settles it: re-saving a loan settled earlier must not turn an
+        // old gap between amountPaid and payments into cash received today.
+        if (
+          statusAtRead === "unpaid" &&
+          paymentStatus === "paid" &&
+          payload.paymentMethod
+        ) {
+          const settlementAmount =
+            Math.round((returnAdjustedTotal - amountPaid) * 100) / 100
+          if (settlementAmount > 0) {
+            sale.payments.push({
+              amount: settlementAmount,
+              paymentMethod: payload.paymentMethod,
+              paidAt: new Date(),
+              receivedBy: session.userId,
+              notes: "Loan settled",
+            })
+          }
         }
         sale.amountPaid =
           paymentStatus === "unpaid" ? amountPaid : returnAdjustedTotal

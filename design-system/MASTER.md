@@ -214,10 +214,27 @@ right-aligned actions with Cancel (outline) before primary. Radix provides
 focus trap, Esc to close, focus return; close button labeled "Close".
 
 ### Sidebar
-`bg-sidebar border-r` (desktop: full-height sticky column, not a floating
-card). Items `h-9 rounded-md px-3 text-sm font-medium text-muted-foreground
-hover:bg-sidebar-accent hover:text-foreground`. Active: `bg-sidebar-accent
-text-foreground` + 3px left `bg-sidebar-ring` indicator (#c2620a, 3.6:1 on the active tint) + `aria-current="page"`.
+**Dark in both themes**, so navigation reads as a separate band from the
+light content area. The background is the same navy as the primary buttons
+(`--sidebar` is linked to `--primary`), with the site orange for marks.
+`bg-sidebar text-sidebar-foreground scheme-dark border-r` (desktop:
+full-height sticky column, not a floating card). Use only the `sidebar-*`
+tokens inside it; the page's `muted-foreground` / `foreground` are too dark on
+it.
+
+| Token | Light | Dark | Use | Contrast |
+|---|---|---|---|---|
+| `--sidebar` | `var(--primary)` (button navy `#002050`) | `#101b2e` | Background | — |
+| `--sidebar-foreground` | `#ffffff` | `#e7ecf3` | Hovered and active labels | 15.9:1 |
+| `--sidebar-muted-foreground` *(new)* | `#b4c0d4` | `#9aa7ba` | Inactive items, section labels | 8.6:1 (6.8:1 on hover) |
+| `--sidebar-accent` | `#123a78` | `#1a2a44` | Active item fill; hover at 70% | white 11.0:1 |
+| `--sidebar-border` | `#1d3f73` | `#22324b` | Edge and section dividers | decorative |
+| `--sidebar-ring` | `var(--brand)` (site orange `#f08010`) | `#f59a3c` | Active bar, focus ring | 4.1:1 on active, 5.9:1 on navy |
+
+Items `h-9 rounded-md px-3 text-sm font-medium text-sidebar-muted-foreground
+hover:bg-sidebar-accent/70 hover:text-sidebar-foreground`. Active:
+`bg-sidebar-accent text-sidebar-accent-foreground` + 3px left `bg-sidebar-ring`
+indicator + `aria-current="page"`. Focus: `ring-2 ring-sidebar-ring`.
 *(Future, needs logic change: group admin-only items under an "Admin"
 heading.)* Mobile: horizontal scroll strip, no 2/3-column grid.
 

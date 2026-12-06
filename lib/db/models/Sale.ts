@@ -66,6 +66,9 @@ const LoanPaymentSchema = new Schema(
     paidAt: { type: Date, required: true, default: Date.now },
     receivedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     notes: { type: String, default: "" },
+    // Set when one customer payment was split across several loan sales; every
+    // piece of that payment carries the same id.
+    batchId: { type: String },
   },
   { _id: false }
 )

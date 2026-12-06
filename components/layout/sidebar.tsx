@@ -79,7 +79,7 @@ export function Sidebar({ session }: { session: AuthSession }) {
     // Desktop: full-height column under the header. Mobile: a horizontally
     // scrolling strip, so the page content starts right below it.
     // Sticky only from lg: between md and lg the header can wrap to two rows.
-    <aside className="w-full shrink-0 border-b border-sidebar-border bg-sidebar md:w-60 md:border-r md:border-b-0 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
+    <aside className="w-full shrink-0 border-b border-sidebar-border bg-sidebar text-sidebar-foreground scheme-dark md:w-60 md:border-r md:border-b-0 lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">
       <nav
         aria-label="Main"
         className="flex gap-1 overflow-x-auto px-3 py-2 md:flex-col md:overflow-visible md:py-4"
@@ -97,7 +97,7 @@ export function Sidebar({ session }: { session: AuthSession }) {
           >
             <p
               id={`nav-section-${section.title.toLowerCase()}`}
-              className="sr-only px-3 pb-2 text-xs font-medium text-muted-foreground md:not-sr-only"
+              className="sr-only px-3 pb-2 text-xs font-medium text-sidebar-muted-foreground md:not-sr-only"
             >
               {section.title}
             </p>
@@ -116,7 +116,7 @@ export function Sidebar({ session }: { session: AuthSession }) {
                   "before:inset-x-3 before:bottom-0 before:h-0.5 md:before:inset-x-auto md:before:top-2 md:before:bottom-2 md:before:-left-3 md:before:h-auto md:before:w-[3px]",
                   pathname === item.href
                     ? "bg-sidebar-accent text-sidebar-accent-foreground before:opacity-100"
-                    : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"
+                    : "text-sidebar-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground"
                 )}
               >
                 <item.icon aria-hidden="true" className="size-4 shrink-0" />

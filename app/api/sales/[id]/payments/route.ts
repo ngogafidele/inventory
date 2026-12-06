@@ -156,15 +156,37 @@ export async function POST(
       ...(isSettled ? { $unset: { outstanding: "" } } : {}),
     }
 
+    // The balance above was read before this write. Only write if the loan is
+    // exactly as it was read (same payments, same stored balance), so two
+    // payments recorded at the same moment cannot both pass the balance check
+    // and overpay the loan, or leave amountPaid out of step with payments[].
+    // A return or edit in between also changes the balance, and is caught too.
     const updatedSale = await Sale.findOneAndUpdate(
-      { _id: sale._id, store, paymentStatus: "unpaid", deletedAt: null },
+      {
+        _id: sale._id,
+        store,
+        paymentStatus: "unpaid",
+        deletedAt: null,
+        // "No payments yet" also has to match an older sale with no array.
+        ...(sale.payments?.length
+          ? { payments: { $size: sale.payments.length } }
+          : { "payments.0": { $exists: false } }),
+        remainingBalance:
+          typeof sale.remainingBalance === "number"
+            ? sale.remainingBalance
+            : { $exists: false },
+      },
       update,
       { new: true }
     )
 
     if (!updatedSale) {
       return NextResponse.json(
-        { success: false, error: "Failed to record payment." },
+        {
+          success: false,
+          error:
+            "This loan was updated while the payment was being saved. Refresh the page and try again.",
+        },
         { status: 409 }
       )
     }
